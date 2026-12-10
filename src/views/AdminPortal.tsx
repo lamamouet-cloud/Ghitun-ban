@@ -86,6 +86,7 @@ interface AdminStats {
 export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortalProps) {
   const [checkingStatus, setCheckingStatus] = useState(true);
   const [needsBootstrap, setNeedsBootstrap] = useState(false);
+  const [bootstrapKeyRequired, setBootstrapKeyRequired] = useState(false);
   const [dbDriver, setDbDriver] = useState<'postgresql' | 'sqlite_preview'>('sqlite_preview');
   const [admin, setAdmin] = useState<AdminProfile | null>(null);
   const [authError, setAuthError] = useState('');
@@ -96,6 +97,7 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
   const [bsEmail, setBsEmail] = useState('');
   const [bsFullName, setBsFullName] = useState('');
   const [bsPassword, setBsPassword] = useState('');
+  const [bsKey, setBsKey] = useState('');
   const [bsChallenge, setBsChallenge] = useState<{
     challengeToken: string;
     totpSecret: string;
@@ -236,10 +238,11 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
   const checkBootstrapAndSession = useCallback(async () => {
     setCheckingStatus(true);
     try {
-      const status = await adminApiFetch<{ needsBootstrap: boolean; dbDriver: 'postgresql' | 'sqlite_preview' }>(
+      const status = await adminApiFetch<{ needsBootstrap: boolean; bootstrapKeyRequired?: boolean; dbDriver: 'postgresql' | 'sqlite_preview' }>(
         '/api/admin/auth/bootstrap-status'
       );
       setNeedsBootstrap(status.needsBootstrap);
+      setBootstrapKeyRequired(Boolean(status.bootstrapKeyRequired));
       setDbDriver(status.dbDriver);
 
       if (getAdminSessionToken()) {
@@ -390,10 +393,13 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
             email: bsEmail,
             fullName: bsFullName,
             password: bsPassword,
+            ...(bootstrapKeyRequired ? { bootstrapKey: bsKey } : {}),
           }),
         }
       );
       setBsChallenge(res);
+      setBsKey('');
+      setBsPassword('');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Erreur initialisation.');
     } finally {
@@ -1006,6 +1012,19 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
                         className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-[#07142E] dark:text-white"
                       />
                     </div>
+                    {bootstrapKeyRequired && (
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        Clé d’initialisation du portail
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          required
+                          value={bsKey}
+                          onChange={(event) => setBsKey(event.target.value)}
+                          className="mt-1 w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-[#07142E] dark:text-white"
+                        />
+                      </label>
+                    )}
                     <button
                       type="submit"
                       disabled={authLoading}
