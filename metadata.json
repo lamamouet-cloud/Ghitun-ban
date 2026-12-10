@@ -1,0 +1,10 @@
+{
+  "name": " RAHIM MONEY",
+  "description": "Application financière mobile et web nouvelle génération adaptée à la Côte d\u0027Ivoire et à l\u0027espace UEMOA.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

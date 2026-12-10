@@ -1,0 +1,61 @@
+{
+  "expo": {
+    "name": "RAHIM MONEY",
+    "slug": "rahim-money-ci",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#1E60FF"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "ci.rahimmoney.mobile",
+      "infoPlist": {
+        "NSCameraUsageDescription": "RAHIM MONEY a besoin de la caméra pour scanner les QR Codes marchands et vérifier votre pièce d'identité.",
+        "NSContactsUsageDescription": "Permet de sélectionner facilement un destinataire depuis votre répertoire pour lui envoyer de l'argent.",
+        "NSFaceIDUsageDescription": "Utilisez Face ID pour déverrouiller RAHIM MONEY et valider vos transferts financiers en toute sécurité.",
+        "NSPhotoLibraryUsageDescription": "Permet de télécharger vos justificatifs d'identité pour le KYC."
+      }
+    },
+    "android": {
+      "package": "ci.rahimmoney.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#1E60FF"
+      },
+      "permissions": [
+        "CAMERA",
+        "READ_CONTACTS",
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Autorisez l'accès à la caméra pour scanner les QR codes de paiement et vérifier votre identité."
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Accédez à vos contacts pour transférer de l'argent instantanément."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Activez la biométrie pour sécuriser vos paiements."
+        }
+      ]
+    ]
+  }
+}

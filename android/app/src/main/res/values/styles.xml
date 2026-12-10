@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/rahim_electric</item>
+        <item name="colorPrimaryDark">@color/rahim_midnight</item>
+        <item name="colorAccent">@color/rahim_electric</item>
+        <item name="android:windowBackground">@color/rahim_midnight</item>
+        <item name="android:statusBarColor">@color/rahim_midnight</item>
+        <item name="android:navigationBarColor">@color/rahim_midnight</item>
+    </style>
+</resources>

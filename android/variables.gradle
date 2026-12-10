@@ -1,0 +1,11 @@
+ext {
+    // Compatible Android 7 à 17 (inclut Android 11 API 30 jusqu'à Android 17 API 35+)
+    minSdkVersion = 24
+    compileSdkVersion = 35
+    targetSdkVersion = 35
+    androidxActivityVersion = '1.9.2'
+    androidxAppCompatVersion = '1.7.0'
+    androidxCoordinatorLayoutVersion = '1.2.0'
+    androidxCoreVersion = '1.13.1'
+    androidxWebkitVersion = '1.11.0'
+}

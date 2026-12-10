@@ -1,0 +1,396 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Non-PII core account profile and KYC status for RAHIM MONEY users.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rahimTag": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[a-zA-Z0-9._\\-]+$" },
+        "kycLevel": { "type": "integer" },
+        "kycStatus": { "type": "string", "enum": ["unverified", "pending", "verified", "rejected"] },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
+        "referralCode": { "type": "string", "minLength": 4, "maxLength": 20, "pattern": "^[A-Z0-9\\-]+$" },
+        "referredBy": { "type": "string", "maxLength": 20 },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "rahimTag", "kycLevel", "kycStatus", "accountStatus", "referralCode", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Isolated PII document stored under users/{uid}/private/profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "firstName": { "type": "string", "maxLength": 60 },
+        "lastName": { "type": "string", "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 60 },
+        "country": { "type": "string", "maxLength": 40 },
+        "idType": { "type": "string", "enum": ["none", "cni_ci", "passeport", "attestation", "carte_consulaire"] },
+        "idNumberMasked": { "type": "string", "maxLength": 40 },
+        "birthDate": { "type": "string", "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "phone", "firstName", "lastName", "city", "country", "idType", "updatedAt"]
+    },
+    "UserPrivateSecurity": {
+      "title": "UserPrivateSecurity",
+      "description": "Cryptographic PIN hash (scrypt) and OTP security metadata under users/{uid}/private/security.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pinHash": { "type": "string", "maxLength": 256 },
+        "pinLength": { "type": "integer" },
+        "failedPinAttempts": { "type": "integer" },
+        "lockedUntil": { "type": "integer" },
+        "phoneVerified": { "type": "boolean" },
+        "twoFactorEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "pinHash", "pinLength", "failedPinAttempts", "lockedUntil", "phoneVerified", "twoFactorEnabled", "updatedAt"]
+    },
+    "DirectoryEntry": {
+      "title": "DirectoryEntry",
+      "description": "Public tag lookup for RAHIM MONEY P2P transfers without exposing PII.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rahimTag": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[a-zA-Z0-9._\\-]+$" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "displayName", "rahimTag", "active", "updatedAt"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "User wallet balances in FCFA (XOF) separating settled real funds from sandbox test funds.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mainBalance": { "type": "number" },
+        "vaultBalance": { "type": "number" },
+        "sandboxBalance": { "type": "number" },
+        "sandboxVaultBalance": { "type": "number" },
+        "currency": { "type": "string", "enum": ["XOF"] },
+        "totalCredited": { "type": "number" },
+        "totalDebited": { "type": "number" },
+        "dailySpent": { "type": "number" },
+        "monthlySpent": { "type": "number" },
+        "dailyLimit": { "type": "number" },
+        "monthlyLimit": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "frozen"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "mainBalance", "vaultBalance", "sandboxBalance", "sandboxVaultBalance", "currency", "totalCredited", "totalDebited", "dailySpent", "monthlySpent", "dailyLimit", "monthlyLimit", "status", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Immutable financial transaction and double-entry ledger reference.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["transfer", "payment", "vault_deposit", "vault_withdraw", "pispi", "gift", "airtime", "internet", "bill", "insurance", "card_payment"] },
+        "channel": { "type": "string", "maxLength": 40 },
+        "environment": { "type": "string", "enum": ["production", "sandbox"] },
+        "direction": { "type": "string", "enum": ["debit", "credit", "internal"] },
+        "amount": { "type": "number" },
+        "fee": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["XOF"] },
+        "status": { "type": "string", "enum": ["awaiting_provider", "sandbox_settled", "completed", "failed", "rejected"] },
+        "providerStatus": { "type": "string", "maxLength": 80 },
+        "providerName": { "type": "string", "maxLength": 80 },
+        "recipientName": { "type": "string", "maxLength": 100 },
+        "recipientIdentifier": { "type": "string", "maxLength": 100 },
+        "reference": { "type": "string", "maxLength": 64 },
+        "idempotencyKey": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "maxLength": 40 },
+        "flaggedSuspicious": { "type": "boolean" },
+        "flagReason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "type", "channel", "environment", "direction", "amount", "fee", "totalAmount", "currency", "status", "providerStatus", "providerName", "recipientName", "recipientIdentifier", "reference", "idempotencyKey", "description", "category", "flaggedSuspicious", "createdAt"]
+    },
+    "Beneficiary": {
+      "title": "Beneficiary",
+      "description": "Saved transfer beneficiary for RAHIM MONEY, Mobile Money, or UEMOA bank.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "iban": { "type": "string", "maxLength": 40 },
+        "bankName": { "type": "string", "maxLength": 60 },
+        "rahimTag": { "type": "string", "maxLength": 40 },
+        "channel": { "type": "string", "enum": ["rahim", "mobile_money", "bank", "pispi"] },
+        "isFavorite": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "name", "channel", "isFavorite", "createdAt"]
+    },
+    "PaymentMethod": {
+      "title": "PaymentMethod",
+      "description": "Linked compatible UEMOA bank account or Mobile Money funding source.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["uemoa_bank", "mobile_money"] },
+        "institutionName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "institutionCode": { "type": "string", "maxLength": 24 },
+        "accountMasked": { "type": "string", "maxLength": 40 },
+        "iban": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["pending_partner", "linked_sandbox", "verified"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "type", "institutionName", "accountMasked", "status", "createdAt"]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "Vault savings objective and scheduled auto-saving plan.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetAmount": { "type": "number" },
+        "currentAmount": { "type": "number" },
+        "environment": { "type": "string", "enum": ["production", "sandbox"] },
+        "scheduleFrequency": { "type": "string", "enum": ["none", "daily", "weekly", "monthly"] },
+        "scheduleAmount": { "type": "number" },
+        "nextRunDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["active", "completed", "paused"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "title", "targetAmount", "currentAmount", "environment", "scheduleFrequency", "scheduleAmount", "status", "createdAt", "updatedAt"]
+    },
+    "VirtualCard": {
+      "title": "VirtualCard",
+      "description": "Partner-issued virtual card request and limit management.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cardType": { "type": "string", "enum": ["virtual_uemoa_visa", "virtual_mastercard"] },
+        "partnerBank": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["kyc_required", "awaiting_issuer", "active_partner", "disabled"] },
+        "maskedPan": { "type": "string", "maxLength": 24 },
+        "expiryLabel": { "type": "string", "maxLength": 16 },
+        "dailyLimit": { "type": "number" },
+        "monthlyLimit": { "type": "number" },
+        "isFrozen": { "type": "boolean" },
+        "kycVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "cardType", "partnerBank", "status", "maskedPan", "expiryLabel", "dailyLimit", "monthlyLimit", "isFrozen", "kycVerified", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User alerts and security/transaction notifications.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 360 },
+        "category": { "type": "string", "enum": ["security", "transaction", "budget", "promo", "system"] },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "title", "body", "category", "isRead", "createdAt"]
+    },
+    "Referral": {
+      "title": "Referral",
+      "description": "Referral and promo reward record with anti-fraud status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referrerUid": { "type": "string", "maxLength": 128 },
+        "referredUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referralCode": { "type": "string", "maxLength": 24 },
+        "promoCode": { "type": "string", "maxLength": 24 },
+        "bonusAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending_verification", "qualified", "rejected_fraud"] },
+        "fraudCheckPassed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "referredUid", "referralCode", "bonusAmount", "status", "fraudCheckPassed", "createdAt"]
+    },
+    "Device": {
+      "title": "Device",
+      "description": "Connected client device and session metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "platform": { "type": "string", "maxLength": 40 },
+        "browser": { "type": "string", "maxLength": 60 },
+        "ipHash": { "type": "string", "maxLength": 64 },
+        "trusted": { "type": "boolean" },
+        "lastActiveAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "deviceName", "platform", "browser", "trusted", "lastActiveAt", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer support claim and assistance ticket.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["transfer", "kyc", "card", "pispi", "fraud", "other"] },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "priority": { "type": "string", "enum": ["normal", "high", "urgent"] },
+        "status": { "type": "string", "enum": ["open", "in_review", "resolved", "closed"] },
+        "adminResponse": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "subject", "category", "message", "priority", "status", "createdAt", "updatedAt"]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Personal monthly expense budget and alert threshold.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthlyLimit": { "type": "number" },
+        "alertThresholdPct": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "monthlyLimit", "alertThresholdPct", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only security and compliance audit trail.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorRole": { "type": "string", "enum": ["user", "admin"] },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "targetCollection": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 400 },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorRole", "action", "targetCollection", "targetId", "details", "severity", "createdAt"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Admin-managed fee schedule, KYC limits, and promo rules.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transferFeePct": { "type": "number" },
+        "pispiFeeFixed": { "type": "number" },
+        "billFeeFixed": { "type": "number" },
+        "kyc1Limit": { "type": "number" },
+        "kyc2Limit": { "type": "number" },
+        "kyc3Limit": { "type": "number" },
+        "activePromoCode": { "type": "string", "maxLength": 24 },
+        "activePromoBonus": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "transferFeePct", "pispiFeeFixed", "billFeeFixed", "kyc1Limit", "kyc2Limit", "kyc3Limit", "activePromoCode", "activePromoBonus", "updatedBy", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authorized platform administrator record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["super_admin", "compliance_officer"] },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "grantedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Non-PII account metadata and KYC state."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Strictly isolated PII profile and hashed PIN security docs."
+    },
+    "/directory/{tagId}": {
+      "schema": { "$ref": "#/entities/DirectoryEntry" },
+      "description": "Public RAHIM tag lookup without PII."
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "User XOF wallet and sandbox test balance."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Immutable financial transaction ledger."
+    },
+    "/beneficiaries/{beneficiaryId}": {
+      "schema": { "$ref": "#/entities/Beneficiary" },
+      "description": "User saved beneficiaries."
+    },
+    "/payment_methods/{methodId}": {
+      "schema": { "$ref": "#/entities/PaymentMethod" },
+      "description": "Linked compatible UEMOA banks and mobile money channels."
+    },
+    "/savings/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "Coffre savings objectives and scheduled rules."
+    },
+    "/cards/{cardId}": {
+      "schema": { "$ref": "#/entities/VirtualCard" },
+      "description": "Partner virtual card requests and card limits."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User security and financial notifications."
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/Referral" },
+      "description": "Referral tracking and anti-fraud rewards."
+    },
+    "/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/Device" },
+      "description": "Connected user devices."
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Customer support and claims."
+    },
+    "/budgets/{userId}": {
+      "schema": { "$ref": "#/entities/Budget" },
+      "description": "Monthly expense budgets and alerts."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only security and admin audit trail."
+    },
+    "/system_config/{configId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "Admin-managed fees, limits, and promo settings."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Platform administrators."
+    }
+  }
+}
