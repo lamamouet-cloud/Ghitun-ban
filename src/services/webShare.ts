@@ -1,62 +1,7 @@
 const PUBLIC_WEB_ORIGIN = 'https://ais-pre-h6wsyhdwxcumsrsyfauolf-759319391975.europe-west1.run.app';
 
-export interface PublicOriginStatus {
-  sharedUrl: string;
-  devUrl: string;
-  activeOrigin: string;
-  sharedUrlLive: boolean;
-}
-
-let cachedPublicStatus: PublicOriginStatus | null = null;
-let statusPromise: Promise<PublicOriginStatus> | null = null;
-
-export function getSharedPublicOrigin(): string {
-  return PUBLIC_WEB_ORIGIN;
-}
-
-export async function fetchPublicOriginStatus(): Promise<PublicOriginStatus> {
-  if (cachedPublicStatus) return cachedPublicStatus;
-  if (statusPromise) return statusPromise;
-  statusPromise = (async () => {
-    try {
-      const res = await fetch('/api/app/public-status', { credentials: 'include' });
-      if (res.ok) {
-        const data = (await res.json()) as PublicOriginStatus;
-        cachedPublicStatus = data;
-        return data;
-      }
-    } catch {
-      // Fallback below
-    }
-    const fallbackOrigin =
-      typeof window !== 'undefined' &&
-      !window.location.origin.includes('localhost') &&
-      !window.location.origin.includes('127.0.0.1') &&
-      !window.location.origin.includes('appassets.androidplatform.net') &&
-      window.location.protocol !== 'capacitor:'
-        ? window.location.origin
-        : PUBLIC_WEB_ORIGIN;
-    const fallback: PublicOriginStatus = {
-      sharedUrl: PUBLIC_WEB_ORIGIN,
-      devUrl: fallbackOrigin,
-      activeOrigin: fallbackOrigin,
-      sharedUrlLive: fallbackOrigin.includes('ais-pre-'),
-    };
-    cachedPublicStatus = fallback;
-    return fallback;
-  })();
-  return statusPromise;
-}
-
-if (typeof window !== 'undefined') {
-  void fetchPublicOriginStatus();
-}
-
 export function getPublicWebOrigin(): string {
   if (typeof window === 'undefined') return PUBLIC_WEB_ORIGIN;
-  if (cachedPublicStatus?.sharedUrlLive) {
-    return cachedPublicStatus.sharedUrl.replace(/\/$/, '');
-  }
   const origin = window.location.origin;
   if (
     origin.includes('localhost') ||
@@ -65,6 +10,9 @@ export function getPublicWebOrigin(): string {
     window.location.protocol === 'capacitor:'
   ) {
     return PUBLIC_WEB_ORIGIN;
+  }
+  if (origin.includes('ais-dev-')) {
+    return origin.replace('ais-dev-', 'ais-pre-');
   }
   return origin;
 }
@@ -92,14 +40,6 @@ export function getDirectWebAppUrl(referralCode?: string | null): string {
     return `${origin}/?access=web&ref=${encodeURIComponent(referralCode)}`;
   }
   return `${origin}/?access=web`;
-}
-
-export function generateSearchShowcaseLink(referralCode?: string | null): string {
-  const origin = getPublicWebOrigin().replace(/\/$/, '');
-  if (referralCode) {
-    return `${origin}/decouvrir?ref=${encodeURIComponent(referralCode)}`;
-  }
-  return `${origin}/decouvrir`;
 }
 
 export async function copyShareUrl(url: string): Promise<boolean> {
@@ -148,6 +88,7 @@ export async function triggerNativeAppShare(params: {
       });
       return 'native';
     } catch (err) {
+      // If user cancelled native share, don't force clipboard overwrite unless unsupported
       if (err instanceof Error && err.name === 'AbortError') {
         return 'manual';
       }

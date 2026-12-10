@@ -614,6 +614,11 @@ export function AdminFinanceCenterPanel({
               <p className="text-xs text-slate-600 dark:text-slate-300">
                 {data.channels.orangeMoney.modeLabel}
               </p>
+              {!data.channels.orangeMoney.apiActivated && (
+                <p className="text-[11px] font-mono text-slate-500">
+                  Variables manquantes : {data.channels.orangeMoney.missingCredentials.join(', ')}
+                </p>
+              )}
             </div>
 
             <div className="bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">

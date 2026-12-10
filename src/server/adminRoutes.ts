@@ -71,7 +71,6 @@ interface AdminUserRow extends Record<string, unknown> {
   id: string;
   username: string;
   email: string;
-  phone: string;
   full_name: string;
   password_hash: string;
   role: AdminRole;
@@ -93,7 +92,6 @@ interface AdminRequest extends Request {
 interface PendingBootstrap {
   username: string;
   email: string;
-  phone: string;
   fullName: string;
   passwordHash: string;
   totpSecret: string;
@@ -101,10 +99,6 @@ interface PendingBootstrap {
 }
 
 const pendingBootstraps = new Map<string, PendingBootstrap>();
-
-function normalizePhoneDigits(phone: string): string {
-  return phone.replace(/\D/g, '');
-}
 
 function hashPasswordScrypt(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -187,6 +181,7 @@ const requireAdminSession = async (req: AdminRequest, res: Response, next: NextF
   }
 
   const tokenHash = sha256(raw);
+  const nowMs = Date.now();
   const sessRes = await dbQuery<{ id: string; admin_id: string; expires_at: number; revoked: number }>(
     `SELECT id, admin_id, expires_at, revoked FROM admin_sessions WHERE token_hash = $1 LIMIT 1`,
     [tokenHash]
@@ -197,8 +192,8 @@ const requireAdminSession = async (req: AdminRequest, res: Response, next: NextF
     return;
   }
   const sess = sessRes.rows[0];
-  if (Number(sess.revoked) === 1) {
-    res.status(401).json({ error: 'Session administrateur déconnectée manuellement.' });
+  if (Number(sess.revoked) === 1 || Number(sess.expires_at) < nowMs) {
+    res.status(401).json({ error: 'Session administrateur expirée ou révoquée.' });
     return;
   }
 
@@ -275,7 +270,6 @@ export function createAdminRouter() {
 
       const username = String(req.body?.username || '').trim().toLowerCase();
       const email = String(req.body?.email || '').trim().toLowerCase();
-      const phone = String(req.body?.phone || '').trim().slice(0, 32);
       const fullName = String(req.body?.fullName || '').trim();
       const password = String(req.body?.password || '');
 
@@ -287,17 +281,12 @@ export function createAdminRouter() {
         res.status(400).json({ error: 'E-mail valide, nom complet et mot de passe d’au moins 10 caractères requis.' });
         return;
       }
-      if (phone && normalizePhoneDigits(phone).length < 8) {
-        res.status(400).json({ error: 'Numéro de téléphone administrateur invalide (8 chiffres min).' });
-        return;
-      }
 
       const totpSecret = generateTotpSecret();
       const challengeToken = crypto.randomBytes(24).toString('hex');
       pendingBootstraps.set(challengeToken, {
         username,
         email,
-        phone,
         fullName,
         passwordHash: hashPasswordScrypt(password),
         totpSecret,
@@ -347,13 +336,12 @@ export function createAdminRouter() {
         }
 
         await tx.query(
-          `INSERT INTO admin_users (id, username, email, phone, full_name, password_hash, role, responsibilities, totp_secret, totp_enabled, status, failed_attempts, locked_until, last_login_at, created_by, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, 'SUPER_ADMIN', $7, $8, 1, 'ACTIVE', 0, 0, $9, 'bootstrap', $10, $11)`,
+          `INSERT INTO admin_users (id, username, email, full_name, password_hash, role, responsibilities, totp_secret, totp_enabled, status, failed_attempts, locked_until, last_login_at, created_by, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, 'SUPER_ADMIN', $6, $7, 1, 'ACTIVE', 0, 0, $8, 'bootstrap', $9, $10)`,
           [
             adminId,
             pending.username,
             pending.email,
-            pending.phone || '',
             pending.fullName,
             pending.passwordHash,
             'Gouvernance globale, gestion des administrateurs, tarifs et double approbation financière.',
@@ -367,7 +355,7 @@ export function createAdminRouter() {
         await tx.query(
           `INSERT INTO admin_sessions (id, admin_id, token_hash, ip_address, user_agent, expires_at, revoked, created_at)
            VALUES ($1, $2, $3, $4, $5, $6, 0, $7)`,
-          [sessionId, adminId, sha256(rawSessionToken), ip, ua, Date.now() + 100 * 365 * 24 * 3600 * 1000, now]
+          [sessionId, adminId, sha256(rawSessionToken), ip, ua, Date.now() + 8 * 3600 * 1000, now]
         );
       });
 
@@ -390,7 +378,6 @@ export function createAdminRouter() {
           id: adminId,
           username: pending.username,
           email: pending.email,
-          phone: pending.phone || '',
           fullName: pending.fullName,
           role: 'SUPER_ADMIN',
           permissions: ROLE_PERMISSIONS.SUPER_ADMIN,
@@ -401,36 +388,20 @@ export function createAdminRouter() {
     }
   });
 
-  // 4. Admin Login (username/email/phone + password + Google Authenticator 2FA TOTP)
+  // 4. Admin Login (identifier + password + 2FA TOTP)
   router.post('/auth/login', async (req, res) => {
     try {
-      const rawIdentifier = String(req.body?.identifier || '').trim();
-      const identifier = rawIdentifier.toLowerCase();
+      const identifier = String(req.body?.identifier || '').trim().toLowerCase();
       const password = String(req.body?.password || '');
       const totpCode = String(req.body?.totpCode || '').trim();
       const ip = getClientIp(req);
       const ua = String(req.headers['user-agent'] || '').slice(0, 160);
       const now = new Date().toISOString();
 
-      let found = await dbQuery<AdminUserRow>(
-        `SELECT * FROM admin_users WHERE username = $1 OR email = $1 OR phone = $2 LIMIT 1`,
-        [identifier, rawIdentifier]
+      const found = await dbQuery<AdminUserRow>(
+        `SELECT * FROM admin_users WHERE username = $1 OR email = $1 LIMIT 1`,
+        [identifier]
       );
-
-      if (found.rows.length === 0) {
-        const digits = normalizePhoneDigits(rawIdentifier);
-        if (digits.length >= 8) {
-          const allAdmins = await dbQuery<AdminUserRow>(`SELECT * FROM admin_users WHERE phone <> ''`);
-          const tail = digits.slice(-10);
-          const phoneMatch = allAdmins.rows.find((a) => {
-            const ad = normalizePhoneDigits(String(a.phone || ''));
-            return ad.length >= 8 && (ad === digits || ad.endsWith(tail) || digits.endsWith(ad.slice(-10)));
-          });
-          if (phoneMatch) {
-            found = { rows: [phoneMatch], rowCount: 1 };
-          }
-        }
-      }
 
       if (found.rows.length === 0) {
         await dbQuery(
@@ -438,7 +409,7 @@ export function createAdminRouter() {
            VALUES ($1, '', $2, $3, $4, 0, 'Identifiant inconnu', 1, $5)`,
           [`log_${crypto.randomBytes(6).toString('hex')}`, identifier, ip, ua, now]
         );
-        res.status(401).json({ error: 'Identifiants, téléphone ou code 2FA invalides.' });
+        res.status(401).json({ error: 'Identifiants ou code 2FA invalides.' });
         return;
       }
 
@@ -499,7 +470,7 @@ export function createAdminRouter() {
       await dbQuery(
         `INSERT INTO admin_sessions (id, admin_id, token_hash, ip_address, user_agent, expires_at, revoked, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, 0, $7)`,
-        [sessionId, admin.id, sha256(rawSessionToken), ip, ua, Date.now() + 100 * 365 * 24 * 3600 * 1000, now]
+        [sessionId, admin.id, sha256(rawSessionToken), ip, ua, Date.now() + 8 * 3600 * 1000, now]
       );
       await dbQuery(
         `INSERT INTO admin_login_logs (id, admin_id, username_attempted, ip_address, user_agent, success, failure_reason, suspicious, created_at)
@@ -527,7 +498,6 @@ export function createAdminRouter() {
           id: admin.id,
           username: admin.username,
           email: admin.email,
-          phone: admin.phone || '',
           fullName: admin.full_name,
           role: admin.role,
           responsibilities: admin.responsibilities,
@@ -539,77 +509,12 @@ export function createAdminRouter() {
     }
   });
 
-  // 4b. Admin Forgot Password (verified via Google Authenticator 2FA TOTP)
-  router.post('/auth/forgot-password', async (req, res) => {
-    try {
-      const rawIdentifier = String(req.body?.identifier || '').trim();
-      const identifier = rawIdentifier.toLowerCase();
-      const totpCode = String(req.body?.totpCode || '').trim();
-      const newPassword = String(req.body?.newPassword || '');
-
-      if (!rawIdentifier || !/^\d{6}$/.test(totpCode) || newPassword.length < 10) {
-        res.status(400).json({
-          error: 'Identifiant/téléphone, code Google Authenticator (6 chiffres) et nouveau mot de passe (10 car. min) requis.',
-        });
-        return;
-      }
-
-      let found = await dbQuery<AdminUserRow>(
-        `SELECT * FROM admin_users WHERE username = $1 OR email = $1 OR phone = $2 LIMIT 1`,
-        [identifier, rawIdentifier]
-      );
-      if (found.rows.length === 0) {
-        const digits = normalizePhoneDigits(rawIdentifier);
-        if (digits.length >= 8) {
-          const allAdmins = await dbQuery<AdminUserRow>(`SELECT * FROM admin_users WHERE phone <> ''`);
-          const tail = digits.slice(-10);
-          const phoneMatch = allAdmins.rows.find((a) => normalizePhoneDigits(String(a.phone || '')).endsWith(tail));
-          if (phoneMatch) found = { rows: [phoneMatch], rowCount: 1 };
-        }
-      }
-
-      if (found.rows.length === 0) {
-        res.status(404).json({ error: 'Compte administrateur introuvable.' });
-        return;
-      }
-
-      const admin = found.rows[0];
-      if (!verifyTotpCode(admin.totp_secret, totpCode)) {
-        res.status(401).json({ error: 'Code Google Authenticator 2FA invalide.' });
-        return;
-      }
-
-      const now = new Date().toISOString();
-      await dbQuery(
-        `UPDATE admin_users SET password_hash = $1, failed_attempts = 0, locked_until = 0, updated_at = $2 WHERE id = $3`,
-        [hashPasswordScrypt(newPassword), now, admin.id]
-      );
-
-      await writeAuditLog({
-        actorType: 'ADMIN',
-        actorId: admin.id,
-        actorLabel: admin.username,
-        action: 'ADMIN_PASSWORD_RESET_2FA',
-        targetType: 'admin_users',
-        targetId: admin.id,
-        details: 'Mot de passe administrateur réinitialisé après vérification Google Authenticator 2FA.',
-        severity: 'CRITICAL',
-        ipAddress: getClientIp(req),
-      });
-
-      res.json({ ok: true });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Erreur réinitialisation mot de passe admin.' });
-    }
-  });
-
   router.get('/auth/me', requireAdminSession, (req: AdminRequest, res) => {
     const a = req.admin!;
     res.json({
       id: a.id,
       username: a.username,
       email: a.email,
-      phone: a.phone || '',
       fullName: a.full_name,
       role: a.role,
       responsibilities: a.responsibilities,
@@ -685,9 +590,6 @@ export function createAdminRouter() {
       wdrPending,
       balOpPending,
       ledgerSum,
-      insPending,
-      credPending,
-      salesPending,
     ] = await Promise.all([
       dbQuery<{ c: number }>(`SELECT COUNT(*) AS c FROM users`),
       dbQuery<{ c: number }>(`SELECT COUNT(*) AS c FROM users WHERE created_at >= $1`, [weekAgo]),
@@ -704,9 +606,6 @@ export function createAdminRouter() {
       dbQuery<{ c: number }>(`SELECT COUNT(*) AS c FROM withdrawal_requests WHERE status IN ('EN_ATTENTE', 'EN_VERIFICATION')`),
       dbQuery<{ c: number }>(`SELECT COUNT(*) AS c FROM balance_operations WHERE status = 'PENDING_SECOND_APPROVAL'`),
       dbQuery<{ entry_type: string; total: number }>(`SELECT entry_type, COALESCE(SUM(amount), 0) AS total FROM ledger_entries GROUP BY entry_type`),
-      dbQuery<{ c: number }>(`SELECT COUNT(*) AS c FROM insurance_requests WHERE status IN ('EN_ATTENTE', 'EN_EXAMEN')`),
-      dbQuery<{ c: number }>(`SELECT COUNT(*) AS c FROM credit_requests WHERE status IN ('EN_ATTENTE', 'EN_EXAMEN')`),
-      dbQuery<{ c: number }>(`SELECT COUNT(*) AS c FROM marketplace_products WHERE status = 'EN_ATTENTE'`),
     ]);
 
     const debits = Number(ledgerSum.rows.find((r) => r.entry_type === 'DEBIT')?.total ?? 0);
@@ -729,9 +628,6 @@ export function createAdminRouter() {
       pendingDeposits: Number(depPending.rows[0]?.c ?? 0),
       pendingWithdrawals: Number(wdrPending.rows[0]?.c ?? 0),
       pendingBalanceOps: Number(balOpPending.rows[0]?.c ?? 0),
-      pendingInsuranceRequests: Number(insPending.rows[0]?.c ?? 0),
-      pendingCreditRequests: Number(credPending.rows[0]?.c ?? 0),
-      pendingSalesProducts: Number(salesPending.rows[0]?.c ?? 0),
       ledgerBalanced: debits === credits,
       ledgerDebits: debits,
       ledgerCredits: credits,
@@ -741,7 +637,7 @@ export function createAdminRouter() {
   // 6. Admin Team Management (SUPER_ADMIN only)
   router.get('/team', requireAdminSession, requirePermission('ADMIN_MANAGE_TEAM'), async (_req, res) => {
     const team = await dbQuery(
-      `SELECT id, username, email, phone, full_name, role, responsibilities, totp_enabled, status, last_login_at, created_by, created_at
+      `SELECT id, username, email, full_name, role, responsibilities, totp_enabled, status, last_login_at, created_by, created_at
        FROM admin_users ORDER BY created_at ASC`
     );
     res.json({ team: team.rows });
@@ -750,7 +646,6 @@ export function createAdminRouter() {
   router.post('/team', requireAdminSession, requirePermission('ADMIN_MANAGE_TEAM'), async (req: AdminRequest, res) => {
     const username = String(req.body?.username || '').trim().toLowerCase();
     const email = String(req.body?.email || '').trim().toLowerCase();
-    const phone = String(req.body?.phone || '').trim().slice(0, 32);
     const fullName = String(req.body?.fullName || '').trim();
     const password = String(req.body?.password || '');
     const role = String(req.body?.role || 'SUPPORT_AGENT') as AdminRole;
@@ -771,9 +666,9 @@ export function createAdminRouter() {
 
     try {
       await dbQuery(
-        `INSERT INTO admin_users (id, username, email, phone, full_name, password_hash, role, responsibilities, totp_secret, totp_enabled, status, failed_attempts, locked_until, created_by, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, 'ACTIVE', 0, 0, $10, $11, $12)`,
-        [id, username, email, phone, fullName || username, hashPasswordScrypt(password), role, responsibilities, totpSecret, req.admin!.id, now, now]
+        `INSERT INTO admin_users (id, username, email, full_name, password_hash, role, responsibilities, totp_secret, totp_enabled, status, failed_attempts, locked_until, created_by, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, 'ACTIVE', 0, 0, $9, $10, $11)`,
+        [id, username, email, fullName || username, hashPasswordScrypt(password), role, responsibilities, totpSecret, req.admin!.id, now, now]
       );
 
       await writeAuditLog({
@@ -791,7 +686,6 @@ export function createAdminRouter() {
       res.json({
         adminId: id,
         username,
-        phone,
         role,
         totpSecret,
         totpUri: buildTotpUri(username, totpSecret),
@@ -1072,13 +966,43 @@ export function createAdminRouter() {
     }
   });
 
-  router.delete('/users/:id', requireAdminSession, requirePermission('ADMIN_MANAGE_USERS'), async (_req: AdminRequest, res) => {
-    res.status(403).json({
-      error: 'Sécurité RAHIM MONEY : tous les comptes utilisateurs sont protégés à vie contre toute suppression.',
+  router.delete('/users/:id', requireAdminSession, requirePermission('ADMIN_MANAGE_USERS'), async (req: AdminRequest, res) => {
+    const userId = req.params.id;
+    const uRes = await dbQuery<{ rahim_id: string }>(`SELECT rahim_id FROM users WHERE id = $1 LIMIT 1`, [userId]);
+    if (uRes.rows.length === 0) {
+      res.status(404).json({ error: 'Utilisateur introuvable.' });
+      return;
+    }
+    const rahimId = uRes.rows[0].rahim_id;
+
+    await withDbTransaction(async (tx) => {
+      await tx.query(`DELETE FROM wallets WHERE user_id = $1`, [userId]);
+      await tx.query(`DELETE FROM user_auth WHERE user_id = $1`, [userId]);
+      await tx.query(`DELETE FROM user_devices WHERE user_id = $1`, [userId]);
+      await tx.query(`DELETE FROM kyc_verifications WHERE user_id = $1`, [userId]);
+      await tx.query(`DELETE FROM virtual_cards WHERE user_id = $1`, [userId]);
+      await tx.query(`DELETE FROM user_ibans WHERE user_id = $1`, [userId]);
+      await tx.query(`DELETE FROM deletion_requests WHERE user_id = $1`, [userId]);
+      await tx.query(`DELETE FROM notifications WHERE user_id = $1`, [userId]);
+      await tx.query(`DELETE FROM users WHERE id = $1`, [userId]);
     });
+
+    await writeAuditLog({
+      actorType: 'ADMIN',
+      actorId: req.admin!.id,
+      actorLabel: req.admin!.username,
+      action: 'USER_DELETED_BY_ADMIN',
+      targetType: 'users',
+      targetId: userId,
+      details: `Utilisateur ${rahimId} supprimé définitivement par administration.`,
+      severity: 'CRITICAL',
+      ipAddress: getClientIp(req),
+    });
+
+    res.json({ ok: true });
   });
 
-  // Deletion requests (Lifetime account protection enforced)
+  // Deletion requests (Regulatory retention: anonymize PII, keep financial ledger)
   router.get('/deletion-requests', requireAdminSession, requirePermission('ADMIN_VIEW_USERS'), async (_req, res) => {
     const rows = await dbQuery(
       `SELECT d.*, u.rahim_id, u.account_status FROM deletion_requests d JOIN users u ON u.id = d.user_id ORDER BY d.created_at DESC LIMIT 40`
@@ -1088,15 +1012,45 @@ export function createAdminRouter() {
 
   router.post('/deletion-requests/:id/process', requireAdminSession, requirePermission('ADMIN_DELETION_PROCESS'), async (req: AdminRequest, res) => {
     const reqId = req.params.id;
-    const notes = String(req.body?.notes || '').trim() || 'Compte protégé à vie contre toute suppression.';
+    const decision = req.body?.decision === 'REJECTED_RETENTION' ? 'REJECTED_RETENTION' : 'APPROVED_ANONYMIZED';
+    const notes = String(req.body?.notes || '').trim();
     const now = new Date().toISOString();
 
-    await dbQuery(
-      `UPDATE deletion_requests SET status = 'REJECTED_RETENTION', processed_by_admin_id = $1, notes = $2, processed_at = $3 WHERE id = $4`,
-      [req.admin!.id, notes, now, reqId]
+    const found = await dbQuery<{ user_id: string; status: string }>(
+      `SELECT user_id, status FROM deletion_requests WHERE id = $1 LIMIT 1`,
+      [reqId]
     );
+    if (found.rows.length === 0) {
+      res.status(404).json({ error: 'Demande de suppression introuvable.' });
+      return;
+    }
 
-    res.json({ ok: true, enforcedLifetimeProtection: true });
+    await withDbTransaction(async (tx) => {
+      await tx.query(
+        `UPDATE deletion_requests SET status = $1, processed_by_admin_id = $2, notes = $3, processed_at = $4 WHERE id = $5`,
+        [decision, req.admin!.id, notes, now, reqId]
+      );
+      if (decision === 'APPROVED_ANONYMIZED') {
+        await tx.query(
+          `UPDATE users SET first_name = 'Anonyme', last_name = 'Supprimé', phone = '', email = '', date_of_birth = '', account_status = 'SUSPENDED', updated_at = $1 WHERE id = $2`,
+          [now, found.rows[0].user_id]
+        );
+      }
+    });
+
+    await writeAuditLog({
+      actorType: 'ADMIN',
+      actorId: req.admin!.id,
+      actorLabel: req.admin!.username,
+      action: `DELETION_${decision}`,
+      targetType: 'users',
+      targetId: found.rows[0].user_id,
+      details: `Traitement suppression (${decision}) — écritures comptables conservées par obligation légale.`,
+      severity: 'CRITICAL',
+      ipAddress: getClientIp(req),
+    });
+
+    res.json({ ok: true });
   });
 
   // 8. RAHIM VERIFY Manual Queue & Decisions
@@ -2999,346 +2953,6 @@ export function createAdminRouter() {
       targetId: offerId,
       details: `Offre ${offerId} supprimée.`,
       severity: 'WARNING',
-      ipAddress: getClientIp(req),
-    });
-
-    res.json({ ok: true });
-  });
-
-  // 21. Insurance Admin Overview, Dynamic Option Creation & Request Validation
-  router.get('/insurance/overview', requireAdminSession, requirePermission('ADMIN_VERIFY_KYC'), async (_req, res) => {
-    const [options, requests] = await Promise.all([
-      dbQuery(`SELECT * FROM insurance_options ORDER BY family ASC, created_at DESC`),
-      dbQuery(
-        `SELECT r.*, u.rahim_id, u.first_name, u.last_name, u.email
-         FROM insurance_requests r
-         LEFT JOIN users u ON u.id = r.user_id
-         ORDER BY r.created_at DESC LIMIT 100`
-      ),
-    ]);
-    res.json({ options: options.rows, requests: requests.rows });
-  });
-
-  router.post('/insurance/options', requireAdminSession, requirePermission('ADMIN_FINANCE_ADJUST'), async (req: AdminRequest, res) => {
-    const family = String(req.body?.family || '').trim();
-    const subOption = String(req.body?.subOption || '').trim();
-    const title = String(req.body?.title || '').trim();
-    const description = String(req.body?.description || '').trim();
-    const monthlyPremium = Math.round(Number(req.body?.monthlyPremium || 0));
-    const coverageAmount = Math.round(Number(req.body?.coverageAmount || 0));
-
-    if (!family || !subOption || !title || monthlyPremium <= 0 || coverageAmount <= 0) {
-      res.status(400).json({ error: 'Famille, sous-option, titre, prime mensuelle et couverture obligatoires.' });
-      return;
-    }
-
-    const id = `ins_opt_${crypto.randomBytes(6).toString('hex')}`;
-    const now = new Date().toISOString();
-    await dbQuery(
-      `INSERT INTO insurance_options (id, family, sub_option, title, description, monthly_premium, coverage_amount, is_active, created_by, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $9, $9)`,
-      [id, family, subOption, title, description || title, monthlyPremium, coverageAmount, req.admin!.username, now]
-    );
-    await writeAuditLog({
-      actorType: 'ADMIN',
-      actorId: req.admin!.id,
-      actorLabel: req.admin!.username,
-      action: 'INSURANCE_OPTION_CREATED',
-      targetType: 'insurance_options',
-      targetId: id,
-      details: `Option assurance ajoutée : ${family} / ${subOption} (${monthlyPremium} FCFA/mois).`,
-      severity: 'INFO',
-      ipAddress: getClientIp(req),
-    });
-    res.json({ ok: true, id });
-  });
-
-  router.delete('/insurance/options/:id', requireAdminSession, requirePermission('ADMIN_FINANCE_ADJUST'), async (req: AdminRequest, res) => {
-    await dbQuery(`DELETE FROM insurance_options WHERE id = $1`, [req.params.id]);
-    res.json({ ok: true });
-  });
-
-  router.post('/insurance/requests/:id/review', requireAdminSession, requirePermission('ADMIN_VERIFY_KYC'), async (req: AdminRequest, res) => {
-    const reqId = req.params.id;
-    const status = String(req.body?.status || '').toUpperCase();
-    const adminNotes = String(req.body?.adminNotes || '').trim();
-    if (!['VALIDE', 'REFUSE', 'EN_EXAMEN'].includes(status)) {
-      res.status(400).json({ error: 'Décision assurance invalide.' });
-      return;
-    }
-
-    const existing = await dbQuery<{ user_id: string; title: string; reference: string }>(
-      `SELECT user_id, title, reference FROM insurance_requests WHERE id = $1 LIMIT 1`,
-      [reqId]
-    );
-    if (existing.rows.length === 0) {
-      res.status(404).json({ error: 'Demande d’assurance introuvable.' });
-      return;
-    }
-
-    const row = existing.rows[0];
-    const now = new Date().toISOString();
-    await withDbTransaction(async (tx) => {
-      await tx.query(
-        `UPDATE insurance_requests SET status = $1, admin_notes = $2, reviewed_by_admin_id = $3, updated_at = $4 WHERE id = $5`,
-        [status, adminNotes, req.admin!.id, now, reqId]
-      );
-      await tx.query(
-        `INSERT INTO notifications (id, user_id, title, body, category, is_read, created_at)
-         VALUES ($1, $2, $3, $4, 'system', 0, $5)`,
-        [
-          `ntf_${crypto.randomBytes(6).toString('hex')}`,
-          row.user_id,
-          `Assurance ${status === 'VALIDE' ? 'validée' : status === 'REFUSE' ? 'refusée' : 'en examen'} · ${row.reference}`,
-          `${row.title} : décision ${status}${adminNotes ? ` (${adminNotes})` : ''}.`,
-          now,
-        ]
-      );
-    });
-
-    await writeAuditLog({
-      actorType: 'ADMIN',
-      actorId: req.admin!.id,
-      actorLabel: req.admin!.username,
-      action: `INSURANCE_${status}`,
-      targetType: 'insurance_requests',
-      targetId: reqId,
-      details: `Demande ${row.reference} marquée ${status}.`,
-      severity: status === 'VALIDE' ? 'WARNING' : 'INFO',
-      ipAddress: getClientIp(req),
-    });
-
-    res.json({ ok: true });
-  });
-
-  // 22. Credit Admin Overview, Dynamic Option Creation & Photo-Verified Approval
-  router.get('/credits/overview', requireAdminSession, requirePermission('ADMIN_VERIFY_KYC'), async (_req, res) => {
-    const [options, requests] = await Promise.all([
-      dbQuery(`SELECT * FROM credit_options ORDER BY min_amount ASC, created_at DESC`),
-      dbQuery(
-        `SELECT c.*, u.rahim_id, u.first_name, u.last_name
-         FROM credit_requests c
-         LEFT JOIN users u ON u.id = c.user_id
-         ORDER BY c.created_at DESC LIMIT 80`
-      ),
-    ]);
-    res.json({ options: options.rows, requests: requests.rows });
-  });
-
-  router.post('/credits/options', requireAdminSession, requirePermission('ADMIN_FINANCE_ADJUST'), async (req: AdminRequest, res) => {
-    const title = String(req.body?.title || '').trim();
-    const minAmount = Math.round(Number(req.body?.minAmount || 5000));
-    const maxAmount = Math.round(Number(req.body?.maxAmount || 815000));
-    const durationMonths = Math.max(1, Math.round(Number(req.body?.durationMonths || 6)));
-    const interestRatePct = Number(req.body?.interestRatePct || 5);
-    const description = String(req.body?.description || '').trim();
-
-    if (!title || minAmount < 5000 || maxAmount > 815000 || minAmount > maxAmount) {
-      res.status(400).json({ error: 'Titre et fourchette valide entre 5 000 FCFA et 815 000 FCFA requis.' });
-      return;
-    }
-
-    const id = `crd_opt_${crypto.randomBytes(6).toString('hex')}`;
-    const now = new Date().toISOString();
-    await dbQuery(
-      `INSERT INTO credit_options (id, title, min_amount, max_amount, duration_months, interest_rate_pct, description, is_active, created_by, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $9, $9)`,
-      [id, title, minAmount, maxAmount, durationMonths, interestRatePct, description || title, req.admin!.username, now]
-    );
-    await writeAuditLog({
-      actorType: 'ADMIN',
-      actorId: req.admin!.id,
-      actorLabel: req.admin!.username,
-      action: 'CREDIT_OPTION_CREATED',
-      targetType: 'credit_options',
-      targetId: id,
-      details: `Option crédit ${title} (${minAmount}-${maxAmount} FCFA) ajoutée.`,
-      severity: 'INFO',
-      ipAddress: getClientIp(req),
-    });
-    res.json({ ok: true, id });
-  });
-
-  router.delete('/credits/options/:id', requireAdminSession, requirePermission('ADMIN_FINANCE_ADJUST'), async (req: AdminRequest, res) => {
-    await dbQuery(`DELETE FROM credit_options WHERE id = $1`, [req.params.id]);
-    res.json({ ok: true });
-  });
-
-  router.post('/credits/requests/:id/review', requireAdminSession, requirePermission('ADMIN_VERIFY_KYC'), async (req: AdminRequest, res) => {
-    const reqId = req.params.id;
-    const status = String(req.body?.status || '').toUpperCase();
-    const adminNotes = String(req.body?.adminNotes || '').trim();
-    const disburseToWallet = Boolean(req.body?.disburseToWallet);
-
-    if (!['VALIDE', 'REFUSE', 'EN_EXAMEN'].includes(status)) {
-      res.status(400).json({ error: 'Décision crédit invalide.' });
-      return;
-    }
-
-    const existing = await dbQuery<{ user_id: string; reference: string; amount: number; status: string }>(
-      `SELECT user_id, reference, amount, status FROM credit_requests WHERE id = $1 LIMIT 1`,
-      [reqId]
-    );
-    if (existing.rows.length === 0) {
-      res.status(404).json({ error: 'Demande de crédit introuvable.' });
-      return;
-    }
-    const row = existing.rows[0];
-    const now = new Date().toISOString();
-
-    await withDbTransaction(async (tx) => {
-      await tx.query(
-        `UPDATE credit_requests SET status = $1, admin_notes = $2, reviewed_by_admin_id = $3, updated_at = $4 WHERE id = $5`,
-        [status, adminNotes, req.admin!.id, now, reqId]
-      );
-
-      if (status === 'VALIDE' && disburseToWallet && row.status !== 'VALIDE') {
-        const amt = Number(row.amount || 0);
-        await tx.query(
-          `UPDATE wallets SET available_balance = available_balance + $1, updated_at = $2 WHERE user_id = $3`,
-          [amt, now, row.user_id]
-        );
-        await tx.query(
-          `INSERT INTO transactions (id, reference, idempotency_key, user_id, tx_type, channel, environment, direction, amount, fee, total_amount, currency, status, provider_status, provider_name, recipient_name, recipient_identifier, description, category, flagged_suspicious, flag_reason, created_at)
-           VALUES ($1, $2, $3, $4, 'credit_disbursement', 'rahim', 'production', 'credit', $5, 0, $5, 'XOF', 'completed', 'Crédit validé et versé par l’administration', 'RAHIM Crédit', 'Crédit Client', $6, $7, 'Crédit', 0, '', $8)`,
-          [
-            `tx_${crypto.randomBytes(6).toString('hex')}`,
-            `${row.reference}-PAY`,
-            `crd_pay_${reqId}`,
-            row.user_id,
-            amt,
-            row.reference,
-            `Déblocage crédit ${row.reference}`,
-            now,
-          ]
-        );
-        await tx.query(
-          `INSERT INTO ledger_entries (id, tx_ref, wallet_user_id, account_code, entry_type, amount, currency, description, created_by, created_at)
-           VALUES ($1, $2, $3, 'RAHIM_CREDIT_POOL', 'DEBIT', $4, 'XOF', $5, $6, $7)`,
-          [`ldg_${crypto.randomBytes(6).toString('hex')}`, row.reference, row.user_id, amt, `Déblocage crédit ${row.reference}`, req.admin!.username, now]
-        );
-        await tx.query(
-          `INSERT INTO ledger_entries (id, tx_ref, wallet_user_id, account_code, entry_type, amount, currency, description, created_by, created_at)
-           VALUES ($1, $2, $3, 'USER_MAIN', 'CREDIT', $4, 'XOF', $5, $6, $7)`,
-          [`ldg_${crypto.randomBytes(6).toString('hex')}`, row.reference, row.user_id, amt, `Crédit reçu ${row.reference}`, req.admin!.username, now]
-        );
-      }
-
-      await tx.query(
-        `INSERT INTO notifications (id, user_id, title, body, category, is_read, created_at)
-         VALUES ($1, $2, $3, $4, 'system', 0, $5)`,
-        [
-          `ntf_${crypto.randomBytes(6).toString('hex')}`,
-          row.user_id,
-          `Crédit ${status === 'VALIDE' ? 'validé' : status === 'REFUSE' ? 'refusé' : 'en examen'} · ${row.reference}`,
-          `Montant ${Number(row.amount).toLocaleString('fr-FR')} FCFA : ${status}${status === 'VALIDE' && disburseToWallet ? ' (fonds versés sur votre portefeuille)' : ''}${adminNotes ? ` — ${adminNotes}` : ''}.`,
-          now,
-        ]
-      );
-    });
-
-    await writeAuditLog({
-      actorType: 'ADMIN',
-      actorId: req.admin!.id,
-      actorLabel: req.admin!.username,
-      action: `CREDIT_${status}`,
-      targetType: 'credit_requests',
-      targetId: reqId,
-      details: `Dossier crédit ${row.reference} (${row.amount} FCFA) marqué ${status}${disburseToWallet ? ' avec versement' : ''}.`,
-      severity: 'CRITICAL',
-      ipAddress: getClientIp(req),
-    });
-
-    res.json({ ok: true });
-  });
-
-  // 23. Marketplace Vente Admin Overview, Categories & Product Verification
-  router.get('/sales/overview', requireAdminSession, requirePermission('ADMIN_VERIFY_KYC'), async (_req, res) => {
-    const [categories, products] = await Promise.all([
-      dbQuery(`SELECT * FROM marketplace_categories ORDER BY name ASC`),
-      dbQuery(
-        `SELECT p.*, u.rahim_id
-         FROM marketplace_products p
-         LEFT JOIN users u ON u.id = p.seller_user_id
-         ORDER BY p.created_at DESC LIMIT 100`
-      ),
-    ]);
-    res.json({ categories: categories.rows, products: products.rows });
-  });
-
-  router.post('/sales/categories', requireAdminSession, requirePermission('ADMIN_VERIFY_KYC'), async (req: AdminRequest, res) => {
-    const name = String(req.body?.name || '').trim().slice(0, 80);
-    const description = String(req.body?.description || '').trim().slice(0, 200);
-    if (name.length < 2) {
-      res.status(400).json({ error: 'Nom de catégorie valide requis.' });
-      return;
-    }
-    const id = `cat_${crypto.randomBytes(5).toString('hex')}`;
-    const now = new Date().toISOString();
-    try {
-      await dbQuery(
-        `INSERT INTO marketplace_categories (id, name, description, is_active, created_by, created_at)
-         VALUES ($1, $2, $3, 1, $4, $5)`,
-        [id, name, description, req.admin!.username, now]
-      );
-      res.json({ ok: true, id });
-    } catch {
-      res.status(409).json({ error: 'Cette catégorie existe déjà.' });
-    }
-  });
-
-  router.delete('/sales/categories/:id', requireAdminSession, requirePermission('ADMIN_VERIFY_KYC'), async (req: AdminRequest, res) => {
-    await dbQuery(`DELETE FROM marketplace_categories WHERE id = $1`, [req.params.id]);
-    res.json({ ok: true });
-  });
-
-  router.post('/sales/products/:id/review', requireAdminSession, requirePermission('ADMIN_VERIFY_KYC'), async (req: AdminRequest, res) => {
-    const prodId = req.params.id;
-    const status = String(req.body?.status || '').toUpperCase();
-    const adminNotes = String(req.body?.adminNotes || '').trim();
-    if (!['VALIDE', 'REFUSE'].includes(status)) {
-      res.status(400).json({ error: 'Décision produit invalide (VALIDE ou REFUSE).' });
-      return;
-    }
-
-    const existing = await dbQuery<{ seller_user_id: string; title: string; reference: string }>(
-      `SELECT seller_user_id, title, reference FROM marketplace_products WHERE id = $1 LIMIT 1`,
-      [prodId]
-    );
-    if (existing.rows.length === 0) {
-      res.status(404).json({ error: 'Produit introuvable.' });
-      return;
-    }
-    const prod = existing.rows[0];
-    const now = new Date().toISOString();
-
-    await withDbTransaction(async (tx) => {
-      await tx.query(
-        `UPDATE marketplace_products SET status = $1, admin_notes = $2, reviewed_by_admin_id = $3, updated_at = $4 WHERE id = $5`,
-        [status, adminNotes, req.admin!.id, now, prodId]
-      );
-      await tx.query(
-        `INSERT INTO notifications (id, user_id, title, body, category, is_read, created_at)
-         VALUES ($1, $2, $3, $4, 'system', 0, $5)`,
-        [
-          `ntf_${crypto.randomBytes(6).toString('hex')}`,
-          prod.seller_user_id,
-          `Annonce ${status === 'VALIDE' ? 'publiée' : 'refusée'} · ${prod.title}`,
-          `Référence ${prod.reference} : ${status === 'VALIDE' ? 'votre produit est visible par tous les acheteurs.' : `refusé par la modération${adminNotes ? ` (${adminNotes})` : ''}.`}`,
-          now,
-        ]
-      );
-    });
-
-    await writeAuditLog({
-      actorType: 'ADMIN',
-      actorId: req.admin!.id,
-      actorLabel: req.admin!.username,
-      action: `MARKETPLACE_PRODUCT_${status}`,
-      targetType: 'marketplace_products',
-      targetId: prodId,
-      details: `Produit ${prod.reference} (${prod.title}) : ${status}.`,
-      severity: 'INFO',
       ipAddress: getClientIp(req),
     });
 

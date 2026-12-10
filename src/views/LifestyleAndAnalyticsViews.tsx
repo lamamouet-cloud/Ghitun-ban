@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../services/api';
 import {
-  applyForInsurance,
   linkPaymentMethod,
   recordFinancialTransaction,
   savePersonalBudget,
@@ -35,8 +34,6 @@ import { formatFCFA, UEMOA_INSTITUTIONS } from '../services/uemoa';
 import type {
   BudgetDoc,
   EnvironmentMode,
-  InsuranceOptionDoc,
-  InsuranceRequestDoc,
   PaymentMethodDoc,
   ReferralDoc,
   TransactionDoc,
@@ -296,68 +293,88 @@ export function GiftsView({
 /* ===================== ASSURANCE CIMA UEMOA ===================== */
 export function InsuranceView({
   account,
-  insuranceOptions,
-  insuranceRequests,
-  defaultPhone,
+  security,
+  wallet,
+  environment,
   transactions,
   onSuccessReceipt,
 }: {
   account: UserAccount;
-  insuranceOptions: InsuranceOptionDoc[];
-  insuranceRequests: InsuranceRequestDoc[];
-  defaultPhone: string;
+  security: UserPrivateSecurity | null;
+  wallet: WalletDoc;
+  environment: EnvironmentMode;
   transactions: TransactionDoc[];
   onSuccessReceipt: (tx: TransactionDoc) => void;
 }) {
-  const [selectedOption, setSelectedOption] = useState<InsuranceOptionDoc | null>(
-    insuranceOptions[0] || null
-  );
-  const [beneficiaryDetails, setBeneficiaryDetails] = useState(account.displayName || '');
-  const [assetDetails, setAssetDetails] = useState('');
-  const [phone, setPhone] = useState(defaultPhone || '');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [selectedPlan, setSelectedPlan] = useState<{ id: string; title: string; premium: number; coverage: string } | null>(null);
+  const [pinOpen, setPinOpen] = useState(false);
 
-  // Group options by family preserving backend order
-  const familiesMap = insuranceOptions.reduce<Record<string, InsuranceOptionDoc[]>>(
-    (acc, opt) => {
-      const fam = opt.family || 'Autres assurances';
-      if (!acc[fam]) acc[fam] = [];
-      acc[fam].push(opt);
-      return acc;
-    },
-    {}
-  );
-  const families = Object.entries(familiesMap);
+  const plans = [
+    { id: 'ins-sante', title: 'Micro-Assurance Santé Famille', premium: 3500, coverage: 'Couverture soins jusqu’à 250 000 FCFA/an · Partenaire agréé CIMA' },
+    { id: 'ins-phone', title: 'Protection Smartphone & Écran', premium: 1500, coverage: 'Casse & vol qualifié jusqu’à 150 000 FCFA · Mensuel' },
+    { id: 'ins-voyage', title: 'Assistance Voyage CEDEAO / UEMOA', premium: 5000, coverage: 'Couverture médicale & bagages 30 jours' },
+  ];
+
   const myPolicies = transactions.filter((t) => t.type === 'insurance');
 
-  const handleApply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedOption) return;
-    setError('');
-    setSuccess('');
-    if (!beneficiaryDetails.trim() || !phone.trim()) {
-      setError('Veuillez indiquer le bénéficiaire et un numéro de téléphone joignable.');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const res = await applyForInsurance({
-        optionId: selectedOption.id,
-        beneficiaryDetails: beneficiaryDetails.trim(),
-        assetDetails: assetDetails.trim(),
-        phone: phone.trim(),
-      });
-      setSuccess(
-        `Demande d’assurance ${res.reference} (${selectedOption.title}) envoyée. Elle sera évaluée et validée manuellement par l’administrateur.`
-      );
-      setAssetDetails('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur lors de la demande d’assurance.');
-    } finally {
-      setSubmitting(false);
-    }
+  const handlePinVerified = async (pinAssertionToken: string) => {
+    if (!selectedPlan) return;
+    setPinOpen(false);
+    const idempotencyKey = `ins_${account.uid}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const exec = await apiFetch<{
+      status: TransactionDoc['status'];
+      providerStatus: string;
+      providerName: string;
+      reference: string;
+    }>('/api/providers/execute', {
+      method: 'POST',
+      body: JSON.stringify({ pinAssertionToken, idempotencyKey, amount: selectedPlan.premium, channel: 'bill', environment }),
+    });
+
+    const txId = await recordFinancialTransaction({
+      uid: account.uid,
+      type: 'insurance',
+      channel: 'assurance_cima',
+      environment,
+      direction: 'debit',
+      amount: selectedPlan.premium,
+      fee: 0,
+      totalAmount: selectedPlan.premium,
+      status: exec.status,
+      providerStatus: exec.providerStatus,
+      providerName: 'Assureur Partenaire Agréé CIMA',
+      recipientName: selectedPlan.title,
+      recipientIdentifier: selectedPlan.id.toUpperCase(),
+      reference: exec.reference,
+      idempotencyKey,
+      description: `Souscription ${selectedPlan.title}`,
+      category: 'Assurance',
+      flaggedSuspicious: false,
+    });
+
+    onSuccessReceipt({
+      id: txId,
+      uid: account.uid,
+      type: 'insurance',
+      channel: 'assurance_cima',
+      environment,
+      direction: 'debit',
+      amount: selectedPlan.premium,
+      fee: 0,
+      totalAmount: selectedPlan.premium,
+      currency: 'XOF',
+      status: exec.status,
+      providerStatus: exec.providerStatus,
+      providerName: 'Partenaire CIMA',
+      recipientName: selectedPlan.title,
+      recipientIdentifier: selectedPlan.id,
+      reference: exec.reference,
+      idempotencyKey,
+      description: selectedPlan.coverage,
+      category: 'Assurance',
+      flaggedSuspicious: false,
+      createdAt: new Date().toISOString(),
+    });
   };
 
   return (
@@ -366,246 +383,87 @@ export function InsuranceView({
         <div className="flex items-center gap-2.5">
           <ShieldCheck className="w-6 h-6 text-teal-600" />
           <h1 className="font-display text-xl font-bold text-[#07142E] dark:text-white">
-            Assurances &amp; Prévoyance RAHIM MONEY
+            Assurances & Prévoyance UEMOA
           </h1>
         </div>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Accident de route (Personne, Véhicule, Famille), Maison (Maison basse, Maison en location, Villa, Manoir), Risque naturel, Scolaire, Tout risque et formules ajoutées par l’administration. Chaque souscription est évaluée manuellement par l’administrateur.
+          Polices distribuées en partenariat avec des compagnies d’assurance agréées CIMA Côte d’Ivoire.
         </p>
       </div>
 
-      {/* Catalogue groupé par famille */}
-      <div className="space-y-5">
-        {families.map(([familyName, opts]) => (
-          <section
-            key={familyName}
-            className="bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 space-y-4"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-base font-extrabold text-[#07142E] dark:text-white">
-                {familyName}
-              </h2>
-              <span className="text-[11px] font-semibold text-slate-500">
-                {opts.length} formule{opts.length > 1 ? 's' : ''}
-              </span>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        {plans.map((p) => (
+          <div key={p.id} className="bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 flex flex-col justify-between gap-5">
+            <div className="space-y-2">
+              <h2 className="font-display text-base font-bold text-[#07142E] dark:text-white">{p.title}</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{p.coverage}</p>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              {opts.map((opt) => {
-                const isSelected = selectedOption?.id === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedOption(opt);
-                      setError('');
-                      setSuccess('');
-                    }}
-                    className={`p-4 rounded-2xl border text-left flex flex-col justify-between gap-3 transition-colors ${
-                      isSelected
-                        ? 'border-[#0057FF] bg-[#0057FF]/5 dark:bg-[#0057FF]/15'
-                        : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:border-[#0057FF]/50'
-                    }`}
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold uppercase tracking-wide text-[#0057FF]">
-                          {opt.subOption}
-                        </span>
-                        {isSelected && <CheckCircle2 className="w-4 h-4 text-[#0057FF] shrink-0" />}
-                      </div>
-                      <p className="font-display text-sm font-bold text-[#07142E] dark:text-white">
-                        {opt.title}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                        {opt.description}
-                      </p>
-                    </div>
-                    <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-0.5">
-                      <p className="font-mono text-sm font-extrabold text-[#0057FF] tabular-nums">
-                        {formatFCFA(opt.monthlyPremium)}{' '}
-                        <span className="text-[11px] font-normal text-slate-500">/ mois</span>
-                      </p>
-                      <p className="text-[11px] text-slate-500 tabular-nums">
-                        Plafond : {formatFCFA(opt.coverageAmount)}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="space-y-3">
+              <p className="font-mono text-xl font-extrabold text-[#0057FF] tabular-nums">
+                {formatFCFA(p.premium)} <span className="text-xs font-normal text-slate-500">/ mois</span>
+              </p>
+              <button
+                type="button"
+                disabled={environment === 'sandbox' && wallet.sandboxBalance < p.premium}
+                onClick={() => {
+                  setSelectedPlan(p);
+                  setPinOpen(true);
+                }}
+                className="w-full min-h-[44px] rounded-xl bg-[#07142E] dark:bg-[#0057FF] text-white text-xs font-semibold disabled:opacity-50"
+              >
+                Souscrire (PIN)
+              </button>
             </div>
-          </section>
+          </div>
         ))}
       </div>
 
-      {/* Formulaire de demande + Suivi Admin */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <form
-          onSubmit={handleApply}
-          className="lg:col-span-6 bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 space-y-4"
-        >
-          <h2 className="font-display text-base font-bold text-[#07142E] dark:text-white">
-            Souscrire : {selectedOption ? selectedOption.title : 'Sélectionnez une formule ci-dessus'}
-          </h2>
-          {selectedOption && (
-            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 text-xs space-y-1">
-              <p>
-                <strong>Catégorie :</strong> {selectedOption.family} · {selectedOption.subOption}
-              </p>
-              <p>
-                <strong>Cotisation :</strong>{' '}
-                <span className="font-mono font-bold text-[#0057FF]">
-                  {formatFCFA(selectedOption.monthlyPremium)} / mois
-                </span>{' '}
-                · Couverture jusqu’à {formatFCFA(selectedOption.coverageAmount)}
-              </p>
-            </div>
-          )}
-
-          {error && (
-            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
-              {error}
-            </div>
-          )}
-          {success && (
-            <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-700 dark:text-emerald-300">
-              {success}
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              Nom complet du souscripteur / bénéficiaire *
-            </label>
-            <input
-              type="text"
-              required
-              value={beneficiaryDetails}
-              onChange={(e) => setBeneficiaryDetails(e.target.value)}
-              placeholder="Nom et prénoms (ou membres de la famille)"
-              className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              Détails du bien / véhicule / logement / élève
-            </label>
-            <textarea
-              rows={3}
-              value={assetDetails}
-              onChange={(e) => setAssetDetails(e.target.value)}
-              placeholder="Ex. Immatriculation véhicule, adresse villa/maison, nom établissement scolaire..."
-              className="w-full p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              Téléphone de contact *
-            </label>
-            <input
-              type="tel"
-              required
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+225 07 XX XX XX XX"
-              className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono text-sm"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={submitting || !selectedOption}
-            className="w-full min-h-[46px] rounded-xl bg-[#0057FF] hover:bg-[#0046D5] text-white text-sm font-bold disabled:opacity-50"
-          >
-            {submitting
-              ? 'Transmission...'
-              : 'Envoyer la demande pour validation Admin'}
-          </button>
-        </form>
-
-        <div className="lg:col-span-6 bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 space-y-4">
-          <h2 className="font-display text-base font-bold text-[#07142E] dark:text-white">
-            Mes demandes d’assurance ({insuranceRequests.length})
-          </h2>
-          {insuranceRequests.length === 0 ? (
-            <p className="text-xs text-slate-500 py-4">
-              Aucune demande d’assurance soumise pour le moment.
-            </p>
-          ) : (
-            <div className="space-y-3 max-h-[380px] overflow-y-auto">
-              {insuranceRequests.map((req) => (
-                <div
-                  key={req.id}
-                  className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs space-y-1.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-bold text-[#0057FF]">{req.reference}</span>
-                    <span
-                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${
-                        req.status === 'VALIDE'
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : req.status === 'REFUSE'
-                            ? 'bg-red-100 text-red-700'
-                            : req.status === 'EN_EXAMEN'
-                              ? 'bg-blue-100 text-blue-700'
-                              : 'bg-amber-100 text-amber-700'
-                      }`}
-                    >
-                      {req.status}
-                    </span>
-                  </div>
-                  <p className="font-bold text-[#07142E] dark:text-white">
-                    {req.title} ({req.family} · {req.subOption})
-                  </p>
-                  <p className="text-slate-500">
-                    Prime : <span className="font-mono font-bold">{formatFCFA(req.monthlyPremium)}/mois</span> · Tél : {req.phone}
-                  </p>
-                  {req.adminNotes && (
-                    <p className="p-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                      <strong>Décision Admin :</strong> {req.adminNotes}
-                    </p>
-                  )}
+      <div className="bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 space-y-3">
+        <h2 className="font-display text-base font-bold text-[#07142E] dark:text-white">
+          Mes polices & attestations souscrites ({myPolicies.length})
+        </h2>
+        {myPolicies.length === 0 ? (
+          <p className="text-xs text-slate-500">Aucune police souscrite pour le moment.</p>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {myPolicies.map((tx) => (
+              <div key={tx.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                <button type="button" onClick={() => onSuccessReceipt(tx)} className="text-left min-w-0 flex-1 hover:text-[#0057FF]">
+                  <p className="font-bold truncate">{tx.recipientName}</p>
+                  <p className="text-slate-500 truncate">{tx.reference} · {tx.providerStatus}</p>
+                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono font-bold tabular-nums">{formatFCFA(tx.totalAmount)}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadTransactionReceiptPdf(tx, {
+                        displayName: account.displayName,
+                        rahimTag: account.rahimTag,
+                        rahimId: account.rahimId,
+                      })
+                    }
+                    className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1 font-semibold"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    PDF
+                  </button>
                 </div>
-              ))}
-            </div>
-          )}
-
-          {myPolicies.length > 0 && (
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
-              <h3 className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                Polices réglées ({myPolicies.length})
-              </h3>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {myPolicies.map((tx) => (
-                  <div key={tx.id} className="py-2 flex items-center justify-between gap-3 text-xs">
-                    <button type="button" onClick={() => onSuccessReceipt(tx)} className="text-left min-w-0 flex-1 hover:text-[#0057FF]">
-                      <p className="font-bold truncate">{tx.recipientName}</p>
-                      <p className="text-slate-500 truncate">{tx.reference}</p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        downloadTransactionReceiptPdf(tx, {
-                          displayName: account.displayName,
-                          rahimTag: account.rahimTag,
-                          rahimId: account.rahimId,
-                        })
-                      }
-                      className="min-h-[32px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1 font-semibold"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      PDF
-                    </button>
-                  </div>
-                ))}
               </div>
-            </div>
-          )}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
+
+      <PinPadModal
+        open={pinOpen}
+        mode="verify"
+        title="Confirmer la souscription"
+        uid={account.uid}
+        security={security}
+        onClose={() => setPinOpen(false)}
+        onVerified={handlePinVerified}
+      />
     </div>
   );
 }

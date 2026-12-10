@@ -124,7 +124,6 @@ CREATE TABLE IF NOT EXISTS admin_users (
   id TEXT PRIMARY KEY,
   username TEXT NOT NULL UNIQUE,
   email TEXT NOT NULL UNIQUE,
-  phone TEXT NOT NULL DEFAULT '',
   full_name TEXT NOT NULL,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL,
@@ -239,10 +238,6 @@ CREATE TABLE IF NOT EXISTS user_auth (
   locked_until BIGINT NOT NULL DEFAULT 0,
   phone_verified INTEGER NOT NULL DEFAULT 0,
   two_factor_enabled INTEGER NOT NULL DEFAULT 1,
-  biometric_enabled INTEGER NOT NULL DEFAULT 0,
-  biometric_credential_id TEXT NOT NULL DEFAULT '',
-  photo_lock_enabled INTEGER NOT NULL DEFAULT 0,
-  photo_lock_data TEXT NOT NULL DEFAULT '',
   referral_code TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -506,122 +501,6 @@ CREATE TABLE IF NOT EXISTS admin_marketplace_offers (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS app_migrations (
-  id TEXT PRIMARY KEY,
-  applied_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS auth_verification_codes (
-  id TEXT PRIMARY KEY,
-  user_id TEXT DEFAULT '',
-  identifier TEXT NOT NULL,
-  purpose TEXT NOT NULL,
-  code_hash TEXT NOT NULL,
-  code_length INTEGER NOT NULL DEFAULT 6,
-  attempts INTEGER NOT NULL DEFAULT 0,
-  expires_at BIGINT NOT NULL,
-  consumed INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS insurance_options (
-  id TEXT PRIMARY KEY,
-  family TEXT NOT NULL,
-  sub_option TEXT NOT NULL,
-  title TEXT NOT NULL,
-  description TEXT NOT NULL,
-  monthly_premium BIGINT NOT NULL,
-  coverage_amount BIGINT NOT NULL,
-  is_active INTEGER NOT NULL DEFAULT 1,
-  created_by TEXT DEFAULT 'system',
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS insurance_requests (
-  id TEXT PRIMARY KEY,
-  reference TEXT NOT NULL UNIQUE,
-  user_id TEXT NOT NULL REFERENCES users(id),
-  option_id TEXT NOT NULL,
-  family TEXT NOT NULL,
-  sub_option TEXT NOT NULL,
-  title TEXT NOT NULL,
-  monthly_premium BIGINT NOT NULL,
-  beneficiary_details TEXT DEFAULT '',
-  asset_details TEXT DEFAULT '',
-  phone TEXT DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'EN_ATTENTE',
-  admin_notes TEXT DEFAULT '',
-  reviewed_by_admin_id TEXT DEFAULT '',
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS credit_options (
-  id TEXT PRIMARY KEY,
-  title TEXT NOT NULL,
-  min_amount BIGINT NOT NULL,
-  max_amount BIGINT NOT NULL,
-  duration_months INTEGER NOT NULL,
-  interest_rate_pct REAL NOT NULL DEFAULT 5.0,
-  description TEXT NOT NULL DEFAULT '',
-  is_active INTEGER NOT NULL DEFAULT 1,
-  created_by TEXT DEFAULT 'system',
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS credit_requests (
-  id TEXT PRIMARY KEY,
-  reference TEXT NOT NULL UNIQUE,
-  user_id TEXT NOT NULL REFERENCES users(id),
-  option_id TEXT DEFAULT '',
-  amount BIGINT NOT NULL,
-  duration_months INTEGER NOT NULL DEFAULT 6,
-  invoice_number TEXT NOT NULL,
-  invoice_photo_data TEXT NOT NULL,
-  id_number TEXT NOT NULL,
-  id_photo_data TEXT NOT NULL,
-  whatsapp_phone TEXT NOT NULL,
-  personal_phone TEXT NOT NULL,
-  email TEXT NOT NULL,
-  purpose TEXT DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'EN_ATTENTE',
-  admin_notes TEXT DEFAULT '',
-  reviewed_by_admin_id TEXT DEFAULT '',
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS marketplace_categories (
-  id TEXT PRIMARY KEY,
-  name TEXT NOT NULL UNIQUE,
-  description TEXT DEFAULT '',
-  is_active INTEGER NOT NULL DEFAULT 1,
-  created_by TEXT DEFAULT 'system',
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS marketplace_products (
-  id TEXT PRIMARY KEY,
-  reference TEXT NOT NULL UNIQUE,
-  seller_user_id TEXT NOT NULL REFERENCES users(id),
-  seller_name TEXT NOT NULL,
-  category_id TEXT NOT NULL,
-  category_name TEXT NOT NULL,
-  title TEXT NOT NULL,
-  price BIGINT NOT NULL,
-  description TEXT NOT NULL,
-  images_json TEXT NOT NULL,
-  seller_phone TEXT NOT NULL,
-  seller_whatsapp TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'EN_ATTENTE',
-  admin_notes TEXT DEFAULT '',
-  reviewed_by_admin_id TEXT DEFAULT '',
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
 `;
 
 let pgPool: Pool | null = null;
@@ -713,11 +592,6 @@ export async function ensureSchema(): Promise<void> {
     `ALTER TABLE system_configs ADD COLUMN orange_money_receiver TEXT NOT NULL DEFAULT '+225 0712629007'`,
     `ALTER TABLE system_configs ADD COLUMN wave_payment_url TEXT NOT NULL DEFAULT 'https://pay.wave.com/m/M_ci_AZuHMwU5nfB4/c/ci/'`,
     `ALTER TABLE system_configs ADD COLUMN wave_link_verified INTEGER NOT NULL DEFAULT 0`,
-    `ALTER TABLE admin_users ADD COLUMN phone TEXT NOT NULL DEFAULT ''`,
-    `ALTER TABLE user_auth ADD COLUMN biometric_enabled INTEGER NOT NULL DEFAULT 0`,
-    `ALTER TABLE user_auth ADD COLUMN biometric_credential_id TEXT NOT NULL DEFAULT ''`,
-    `ALTER TABLE user_auth ADD COLUMN photo_lock_enabled INTEGER NOT NULL DEFAULT 0`,
-    `ALTER TABLE user_auth ADD COLUMN photo_lock_data TEXT NOT NULL DEFAULT ''`,
   ];
   for (const mig of alterMigrations) {
     try {
@@ -731,58 +605,8 @@ export async function ensureSchema(): Promise<void> {
     }
   }
 
-  const now = new Date().toISOString();
-
-  // One-time v7.3 major update reset of client & admin accounts/sessions
-  const migCheck = await dbQuery<{ id: string }>(
-    `SELECT id FROM app_migrations WHERE id = 'v7_3_reset' LIMIT 1`
-  );
-  if (migCheck.rows.length === 0) {
-    const tablesToReset = [
-      'admin_sessions',
-      'admin_login_logs',
-      'admin_users',
-      'user_sessions',
-      'user_login_logs',
-      'user_devices',
-      'user_auth',
-      'auth_verification_codes',
-      'wallets',
-      'ledger_entries',
-      'transactions',
-      'financial_adjustments',
-      'kyc_verifications',
-      'support_tickets',
-      'deletion_requests',
-      'beneficiaries',
-      'payment_methods',
-      'savings_goals',
-      'virtual_cards',
-      'iban_history',
-      'user_ibans',
-      'pispi_requests',
-      'pispi_profiles',
-      'notifications',
-      'referrals',
-      'budgets',
-      'deposit_requests',
-      'withdrawal_requests',
-      'balance_operations',
-      'insurance_requests',
-      'credit_requests',
-      'marketplace_products',
-      'users',
-    ];
-    for (const tbl of tablesToReset) {
-      await dbQuery(`DELETE FROM ${tbl}`).catch(() => {});
-    }
-    await dbQuery(
-      `INSERT INTO app_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`,
-      ['v7_3_reset', now]
-    );
-  }
-
   // Ensure default system_configs row exists
+  const now = new Date().toISOString();
   await dbQuery(
     `INSERT INTO system_configs (id, transfer_fee_pct, pispi_fee_fixed, bill_fee_fixed, daily_transfer_limit, monthly_transfer_limit, withdrawal_limit, payment_limit, auto_kyc_max_risk_score, service_status_json, updated_by, updated_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
@@ -807,12 +631,12 @@ export async function ensureSchema(): Promise<void> {
   const countRes = await dbQuery<{ c: number | string }>(`SELECT COUNT(*) AS c FROM admin_marketplace_offers`);
   if (Number(countRes.rows[0]?.c ?? 0) === 0) {
     const seedOffers = [
-      ['off_mtn_1', 'airtime_bundle', 'Pass MTN 2Go + 50min', 'MTN', 2000, '', '2 Go d’internet 4G valable 7 jours + 50 min d’appels.', JSON.stringify(['2 Go Internet', '50 min tous réseaux', 'Valable 7 jours'])],
-      ['off_orange_1', 'airtime_bundle', 'Pass Orange Maxy 5Go', 'Orange', 5000, '', '5 Go d’internet haut débit + SMS illimités 30 jours.', JSON.stringify(['5 Go Internet', 'SMS Illimités', 'Valable 30 jours'])],
-      ['off_moov_1', 'airtime_bundle', 'Pass Moov Sika Illimité', 'Moov', 3000, '', 'Appels illimités Moov + 3Go internet 30 jours.', JSON.stringify(['Appels illimités Moov', '3 Go Internet', 'Valable 30 jours'])],
-      ['off_crypto_1', 'crypto_token', 'RMI Token & Crypto Fraction', 'Crypto', 10000, '', 'Acquisition de jetons RMI adossés à l’écosystème UEMOA ou fractions Bitcoin.', JSON.stringify(['Sécurisé blockchain', 'Liquidité instantanée', 'Rendement estimé'])],
-      ['off_phone_1', 'phone_credit', 'Smartphone à Crédit Échelonné', 'Crédit', 850000, '', 'Smartphone acquis à crédit échelonné sur 6 ou 12 mois.', JSON.stringify(['Apport 30%', 'Échelonnement 6 ou 12 mois', 'Garantie constructeur'])],
-      ['off_house_1', 'house_credit', 'Villa 4 Pièces Bassam (Crédit Immo)', 'Immobilier', 35000000, '', 'Programme d’accession à la propriété immobilière à crédit long terme (jusqu’à 15 ans).', JSON.stringify(['Taux préférentiel UEMOA', 'Titre foncier individuel', 'Jusqu’à 15 ans'])]
+      ['off_mtn_1', 'airtime_bundle', 'Pass MTN 2Go + 50min', 'MTN', 2000, 'https://images.unsplash.com/photo-1556742049-0a67d56e0d38?auto=format&fit=crop&q=80&w=600', '2 Go d’internet 4G valable 7 jours + 50 min d’appels.', JSON.stringify(['2 Go Internet', '50 min tous réseaux', 'Valable 7 jours'])],
+      ['off_orange_1', 'airtime_bundle', 'Pass Orange Maxy 5Go', 'Orange', 5000, 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&q=80&w=600', '5 Go d’internet haut débit + SMS illimités 30 jours.', JSON.stringify(['5 Go Internet', 'SMS Illimités', 'Valable 30 jours'])],
+      ['off_moov_1', 'airtime_bundle', 'Pass Moov Sika Illimité', 'Moov', 3000, 'https://images.unsplash.com/photo-1563986768609-322da13575f3?auto=format&fit=crop&q=80&w=600', 'Appels illimités Moov + 3Go internet 30 jours.', JSON.stringify(['Appels illimités Moov', '3 Go Internet', 'Valable 30 jours'])],
+      ['off_crypto_1', 'crypto_token', 'RMI Token & Crypto Fraction', 'Crypto', 10000, 'https://images.unsplash.com/photo-1621416894569-0f39ed31d247?auto=format&fit=crop&q=80&w=600', 'Acquisition de jetons RMI adossés à l’écosystème UEMOA ou fractions Bitcoin.', JSON.stringify(['Sécurisé blockchain', 'Liquidité instantanée', 'Rendement estimé'])],
+      ['off_phone_1', 'phone_credit', 'iPhone 15 Pro Max 256Go (Crédit)', 'Crédit', 850000, 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?auto=format&fit=crop&q=80&w=600', 'Smartphone haut de gamme acquis à crédit échelonné sur 6 ou 12 mois.', JSON.stringify(['Apport 30%', 'Échelonnement 6 ou 12 mois', 'Garantie constructeur'])],
+      ['off_house_1', 'house_credit', 'Villa 4 Pièces Bassam (Crédit Immo)', 'Immobilier', 35000000, 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&q=80&w=600', 'Programme d’accession à la propriété immobilière à crédit long terme (jusqu’à 15 ans).', JSON.stringify(['Taux préférentiel UEMOA', 'Titre foncier individuel', 'Jusqu’à 15 ans'])]
     ];
     for (const off of seedOffers) {
       await dbQuery(
@@ -820,70 +644,6 @@ export async function ensureSchema(): Promise<void> {
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ACTIVE', $9, $9)
          ON CONFLICT (id) DO NOTHING`,
         [off[0], off[1], off[2], off[3], off[4], off[5], off[6], off[7], now]
-      );
-    }
-  }
-
-  // Seed default Insurance Options (all 5 requested categories & sub-options)
-  const insCountRes = await dbQuery<{ c: number | string }>(`SELECT COUNT(*) AS c FROM insurance_options`);
-  if (Number(insCountRes.rows[0]?.c ?? 0) === 0) {
-    const seedInsurance = [
-      ['ins_route_personne', 'Assurance accident de route', 'Personne', 'Accident de route — Protection Personne', 'Prise en charge médicale, hospitalisation et indemnités en cas d’accident de la route individuel.', 5000, 1500000],
-      ['ins_route_vehicule', 'Assurance accident de route', 'Véhicule', 'Accident de route — Couverture Véhicule', 'Dommages matériels, dépannage 24h/24 et responsabilité civile automobile ou deux-roues.', 12500, 5000000],
-      ['ins_route_famille', 'Assurance accident de route', 'Famille', 'Accident de route — Pack Famille', 'Protection complète de tous les membres du foyer lors de leurs déplacements quotidiens.', 18000, 6000000],
-      ['ins_maison_basse', 'Assurance maison', 'Maison basse', 'Assurance Maison — Maison basse', 'Couverture incendie, dégâts des eaux, vol et bris de glace pour maison basse.', 7500, 4000000],
-      ['ins_maison_location', 'Assurance maison', 'Maison en location', 'Assurance Maison — Maison en location', 'Protection multirisque locataire, mobilier et recours des voisins.', 6000, 3000000],
-      ['ins_maison_villa', 'Assurance maison', 'Villa', 'Assurance Maison — Villa', 'Protection étendue du bâti, équipements, piscine et dépendances de votre villa.', 20000, 15000000],
-      ['ins_maison_manoir', 'Assurance maison', 'Manoir', 'Assurance Maison — Manoir', 'Couverture prestige haute valeur pour résidences d’exception et biens précieux.', 45000, 50000000],
-      ['ins_risque_naturel', 'Assurance risque naturel', 'Catastrophes & Climat', 'Assurance Risque Naturel', 'Indemnisation inondations, tempêtes, glissements de terrain et événements climatiques.', 8500, 10000000],
-      ['ins_scolaire', 'Assurance scolaire', 'Élève & Étudiant', 'Assurance Scolaire', 'Couverture trajets domicile-école, activités sportives et frais médicaux scolaires.', 3500, 1000000],
-      ['ins_tout_risque', 'Assurance tout risque', 'Couverture Intégrale', 'Assurance Tout Risque', 'Protection maximale personne, biens, mobilité et responsabilité civile globale.', 28000, 25000000],
-    ];
-    for (const item of seedInsurance) {
-      await dbQuery(
-        `INSERT INTO insurance_options (id, family, sub_option, title, description, monthly_premium, coverage_amount, is_active, created_by, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 'system', $8, $8)
-         ON CONFLICT (id) DO NOTHING`,
-        [item[0], item[1], item[2], item[3], item[4], item[5], item[6], now]
-      );
-    }
-  }
-
-  // Seed default Credit Options (5 000 FCFA à 815 000 FCFA)
-  const credCountRes = await dbQuery<{ c: number | string }>(`SELECT COUNT(*) AS c FROM credit_options`);
-  if (Number(credCountRes.rows[0]?.c ?? 0) === 0) {
-    const seedCredits = [
-      ['cred_express', 'Crédit Express Facture', 5000, 100000, 3, 4.5, 'Financement rapide de factures et besoins urgents (5 000 à 100 000 FCFA).'],
-      ['cred_pro', 'Crédit Activité & Commerce', 100000, 450000, 6, 5.5, 'Soutien de trésorerie pour commerçants et entrepreneurs (100 000 à 450 000 FCFA).'],
-      ['cred_max', 'Crédit Plafond Intégral', 5000, 815000, 12, 6.0, 'Financement flexible sur dossier complet de 5 000 FCFA jusqu’à 815 000 FCFA.'],
-    ];
-    for (const c of seedCredits) {
-      await dbQuery(
-        `INSERT INTO credit_options (id, title, min_amount, max_amount, duration_months, interest_rate_pct, description, is_active, created_by, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 'system', $8, $8)
-         ON CONFLICT (id) DO NOTHING`,
-        [c[0], c[1], c[2], c[3], c[4], c[5], c[6], now]
-      );
-    }
-  }
-
-  // Seed default Marketplace Categories
-  const catCountRes = await dbQuery<{ c: number | string }>(`SELECT COUNT(*) AS c FROM marketplace_categories`);
-  if (Number(catCountRes.rows[0]?.c ?? 0) === 0) {
-    const seedCats = [
-      ['cat_elec', 'Électronique & Téléphones', 'Smartphones, ordinateurs, accessoires et audio'],
-      ['cat_mode', 'Mode & Vêtements', 'Vêtements, chaussures, montres et maroquinerie'],
-      ['cat_maison', 'Maison & Électroménager', 'Meubles, cuisine, climatisation et décoration'],
-      ['cat_auto', 'Véhicules & Motos', 'Voitures, motos, pièces détachées et mobilité'],
-      ['cat_alim', 'Alimentation & Agro', 'Produits vivriers, épices et paniers locaux'],
-      ['cat_serv', 'Services & Divers', 'Prestations professionnelles et articles divers'],
-    ];
-    for (const cat of seedCats) {
-      await dbQuery(
-        `INSERT INTO marketplace_categories (id, name, description, is_active, created_by, created_at)
-         VALUES ($1, $2, $3, 1, 'system', $4)
-         ON CONFLICT (id) DO NOTHING`,
-        [cat[0], cat[1], cat[2], now]
       );
     }
   }

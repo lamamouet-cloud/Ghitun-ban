@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ArrowDownToLine,
   ArrowLeftRight,
-  Banknote,
   Bell,
   Building2,
   CheckCheck,
@@ -18,7 +17,6 @@ import {
   ReceiptText,
   ScanLine,
   Shield,
-  ShoppingBag,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -81,13 +79,11 @@ export function HomeView({
   const gridItems: { id: AppSection; label: string; icon: React.ReactNode; tone: string }[] = [
     { id: 'transfer', label: 'Transfert', icon: <ArrowLeftRight className="w-5 h-5" />, tone: 'bg-[#0057FF]/10 text-[#0057FF] dark:text-[#60A5FA]' },
     { id: 'payments', label: 'Paiements', icon: <ReceiptText className="w-5 h-5" />, tone: 'bg-sky-500/10 text-sky-600 dark:text-sky-400' },
-    { id: 'credit', label: 'Crédit', icon: <Banknote className="w-5 h-5" />, tone: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
-    { id: 'sales', label: 'Vente', icon: <ShoppingBag className="w-5 h-5" />, tone: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
-    { id: 'insurance', label: 'Assurance', icon: <Shield className="w-5 h-5" />, tone: 'bg-teal-500/10 text-teal-600 dark:text-teal-400' },
-    { id: 'vault', label: 'Coffre', icon: <PiggyBank className="w-5 h-5" />, tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
+    { id: 'vault', label: 'Coffre', icon: <PiggyBank className="w-5 h-5" />, tone: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
+    { id: 'gifts', label: 'Cadeaux', icon: <Gift className="w-5 h-5" />, tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
     { id: 'cards', label: 'Carte', icon: <CreditCard className="w-5 h-5" />, tone: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400' },
+    { id: 'insurance', label: 'Assurance', icon: <Shield className="w-5 h-5" />, tone: 'bg-teal-500/10 text-teal-600 dark:text-teal-400' },
     { id: 'pispi', label: 'PI-SPI', icon: <Landmark className="w-5 h-5" />, tone: 'bg-blue-700/10 text-blue-700 dark:text-blue-300' },
-    { id: 'gifts', label: 'Cadeaux', icon: <Gift className="w-5 h-5" />, tone: 'bg-rose-500/10 text-rose-600 dark:text-rose-400' },
     { id: 'more', label: 'Plus', icon: <Grid2x2 className="w-5 h-5" />, tone: 'bg-slate-500/10 text-slate-700 dark:text-slate-300' },
   ];
 
@@ -359,7 +355,7 @@ export function HomeView({
           </h2>
           <span className="text-xs text-slate-500 dark:text-slate-400">Accès rapide UEMOA</span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4">
+        <div className="grid grid-cols-4 gap-3 sm:gap-4">
           {gridItems.map((item) => (
             <button
               key={item.id}

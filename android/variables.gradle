@@ -1,5 +1,4 @@
 ext {
-    // Compatible Android 7 à 17 (inclut Android 11 API 30 jusqu'à Android 17 API 35+)
     minSdkVersion = 24
     compileSdkVersion = 35
     targetSdkVersion = 35

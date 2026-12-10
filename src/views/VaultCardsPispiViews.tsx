@@ -1364,14 +1364,14 @@ export function PispiView({
         </div>
       </div>
 
-      {/* BCEAO Connector Status */}
+      {/* BCEAO Connector Compliance Status */}
       {connectorStatus && environment === 'production' && !connectorStatus.productionActivated && (
-        <div className="p-4 rounded-2xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 flex items-start gap-3 text-xs text-blue-900 dark:text-blue-200">
-          <ShieldAlert className="w-5 h-5 shrink-0 text-blue-600 mt-0.5" />
+        <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 flex items-start gap-3 text-xs text-amber-900 dark:text-amber-200">
+          <ShieldAlert className="w-5 h-5 shrink-0 text-amber-600 mt-0.5" />
           <div className="space-y-1">
-            <p className="font-bold">Passerelle PI-SPI UEMOA active</p>
+            <p className="font-bold">Passerelle PI-SPI Production en attente d’activation BCEAO</p>
             <p>
-              Protocole : {connectorStatus.protocol} · Code participant : {connectorStatus.participantCode}.
+              Protocole : {connectorStatus.protocol}. Les opérations Production restent en statut <strong>EN ATTENTE DE PRESTATAIRE AGRÉÉ</strong> tant que les certificats partenaires ne sont pas configurés ({connectorStatus.missingCredentials.join(', ')}). Utilisez le mode <strong>Bac à Sable</strong> pour exécuter vos tests instantanés.
             </p>
           </div>
         </div>

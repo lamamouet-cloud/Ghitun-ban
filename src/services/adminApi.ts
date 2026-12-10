@@ -21,7 +21,6 @@ export interface AdminProfile {
   id: string;
   username: string;
   email: string;
-  phone?: string;
   fullName: string;
   role: AdminRole;
   responsibilities?: string;

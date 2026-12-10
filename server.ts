@@ -20,9 +20,7 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT =
-  Number(process.env.APP_PORT) ||
-  (process.env.NODE_ENV === 'production' ? Number(process.env.PORT) || 3000 : 3000);
+const PORT = Number(process.env.PORT) || 3000;
 
 interface OtpChallenge {
   uid: string;
@@ -126,11 +124,8 @@ async function startServer() {
     next();
   });
 
-  app.use('/api/core/deposits', express.json({ limit: '6mb' }));
-  app.use('/api/core/credits', express.json({ limit: '6mb' }));
-  app.use('/api/core/sales', express.json({ limit: '6mb' }));
-  app.use('/api/core/security', express.json({ limit: '4mb' }));
-  app.use(express.json({ limit: '256kb' }));
+  app.use('/api/core/deposits', express.json({ limit: '3mb' }));
+  app.use(express.json({ limit: '128kb' }));
 
   const publicDownloadsDir = path.resolve(__dirname, 'public/downloads');
   fs.mkdirSync(publicDownloadsDir, { recursive: true });
@@ -156,179 +151,19 @@ async function startServer() {
   app.use('/api/admin', createAdminRouter());
   app.use('/api/core', createCoreRouter());
 
-  const CANONICAL_PUBLIC_ORIGIN = 'https://ais-pre-h6wsyhdwxcumsrsyfauolf-759319391975.europe-west1.run.app';
-  const CANONICAL_DEV_ORIGIN = 'https://ais-dev-h6wsyhdwxcumsrsyfauolf-759319391975.europe-west1.run.app';
-
-  let sharedStatusCache: { checkedAt: number; live: boolean } = { checkedAt: 0, live: false };
-
-  const isSharedOriginLive = async (): Promise<boolean> => {
-    const now = Date.now();
-    if (now - sharedStatusCache.checkedAt < 20_000) {
-      return sharedStatusCache.live;
-    }
-    try {
-      const resp = await fetch(`${CANONICAL_PUBLIC_ORIGIN}/`, {
-        method: 'GET',
-        redirect: 'manual',
-        signal: AbortSignal.timeout(2500),
-      });
-      const live = resp.status !== 404;
-      sharedStatusCache = { checkedAt: now, live };
-      return live;
-    } catch {
-      sharedStatusCache = { checkedAt: now, live: false };
-      return false;
-    }
-  };
-
-  const resolvePublicOrigin = (req?: express.Request): string => {
-    const forwardedHost = req ? String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim() : '';
-    if (forwardedHost && !forwardedHost.includes('localhost') && !forwardedHost.includes('127.0.0.1')) {
-      const publicHost = forwardedHost.replace('ais-dev-', 'ais-pre-');
-      return `https://${publicHost}`;
-    }
-    const configuredBase = process.env.APP_URL?.trim();
-    if (configuredBase && /^https?:\/\//i.test(configuredBase) && !configuredBase.includes('MY_APP_URL')) {
-      return configuredBase.replace(/\/$/, '').replace('ais-dev-', 'ais-pre-');
-    }
-    return CANONICAL_PUBLIC_ORIGIN;
-  };
-
-  app.get('/api/app/public-status', async (req, res) => {
-    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-    const currentOrigin =
-      host && !host.includes('localhost') && !host.includes('127.0.0.1')
-        ? `https://${host}`
-        : process.env.APP_URL?.trim() && !process.env.APP_URL.includes('MY_APP_URL')
-          ? process.env.APP_URL.trim().replace(/\/$/, '')
-          : CANONICAL_DEV_ORIGIN;
-    const onSharedOrigin = host.includes('ais-pre-') || (!host.includes('ais-dev-') && !host.includes('localhost') && !host.includes('127.0.0.1') && Boolean(host));
-    const sharedUrlLive = onSharedOrigin ? true : await isSharedOriginLive();
-    res.json({
-      sharedUrl: CANONICAL_PUBLIC_ORIGIN,
-      devUrl: CANONICAL_DEV_ORIGIN,
-      activeOrigin: sharedUrlLive ? CANONICAL_PUBLIC_ORIGIN : currentOrigin,
-      sharedUrlLive,
-    });
-  });
-
-  // Web access redirect link -> routes to the live working web app without hitting 404
-  app.get(['/go', '/access'], async (req, res) => {
+  // Web access redirect link -> redirects visitors to the RAHIM MONEY web application
+  app.get(['/go', '/access'], (req, res) => {
     const rawRef = typeof req.query.ref === 'string' ? req.query.ref.trim() : '';
     const params = new URLSearchParams({ access: 'web' });
     if (rawRef && /^[A-Za-z0-9_-]{2,32}$/.test(rawRef)) {
       params.set('ref', rawRef);
     }
-    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
-    if (host.includes('ais-dev-')) {
-      const sharedLive = await isSharedOriginLive();
-      if (sharedLive) {
-        const publicOrigin = resolvePublicOrigin(req);
-        res.redirect(302, `${publicOrigin}/?${params.toString()}`);
-        return;
-      }
-    }
-    res.redirect(302, `/?${params.toString()}`);
-  });
-
-  // Search Engine Discovery: robots.txt & sitemap.xml
-  app.get('/robots.txt', (req, res) => {
-    const publicOrigin = resolvePublicOrigin(req);
-    res.type('text/plain').send(
-      [
-        'User-agent: *',
-        'Allow: /',
-        'Allow: /decouvrir',
-        'Allow: /vitrine',
-        'Allow: /go',
-        'Disallow: /api/',
-        `Sitemap: ${publicOrigin}/sitemap.xml`,
-      ].join('\n')
-    );
-  });
-
-  app.get('/sitemap.xml', (req, res) => {
-    const publicOrigin = resolvePublicOrigin(req);
-    const today = new Date().toISOString().slice(0, 10);
-    const urls = [
-      { loc: `${publicOrigin}/`, priority: '1.0', changefreq: 'daily' },
-      { loc: `${publicOrigin}/decouvrir`, priority: '0.9', changefreq: 'daily' },
-      { loc: `${publicOrigin}/vitrine`, priority: '0.8', changefreq: 'weekly' },
-      { loc: `${publicOrigin}/go`, priority: '0.8', changefreq: 'weekly' },
-    ];
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls
-  .map(
-    (u) => `  <url>
-    <loc>${u.loc}</loc>
-    <lastmod>${today}</lastmod>
-    <changefreq>${u.changefreq}</changefreq>
-    <priority>${u.priority}</priority>
-  </url>`
-  )
-  .join('\n')}
-</urlset>`;
-    res.type('application/xml').send(xml);
-  });
-
-  // Crawler-friendly SSR showcase for search engines & social previews on /decouvrir & /vitrine
-  app.get(['/decouvrir', '/vitrine'], (req, res, next) => {
-    const ua = String(req.headers['user-agent'] || '');
-    const isCrawler = /googlebot|bingbot|yandex|duckduckbot|slurp|applebot|facebookexternalhit|whatsapp|twitterbot|linkedinbot|telegrambot|slackbot|discordbot/i.test(
-      ua
-    );
-    if (!isCrawler) {
-      next();
+    const configuredBase = process.env.APP_URL?.trim();
+    if (configuredBase && /^https?:\/\//i.test(configuredBase) && !configuredBase.includes('MY_APP_URL')) {
+      res.redirect(302, `${configuredBase.replace(/\/$/, '')}/?${params.toString()}`);
       return;
     }
-    const publicOrigin = resolvePublicOrigin(req);
-    const html = `<!doctype html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RAHIM MONEY – Mobile Money, Crédit &amp; Paiements UEMOA</title>
-  <meta name="description" content="Envoyez de l'argent, obtenez un crédit jusqu'à 815 000 FCFA, souscrivez une assurance et achetez ou vendez avec RAHIM MONEY en Côte d'Ivoire." />
-  <meta name="robots" content="index, follow" />
-  <link rel="canonical" href="${publicOrigin}/decouvrir" />
-  <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="RAHIM MONEY" />
-  <meta property="og:url" content="${publicOrigin}/decouvrir" />
-  <meta property="og:title" content="RAHIM MONEY – Mobile Money, Crédit &amp; Paiements UEMOA" />
-  <meta property="og:description" content="Application financière UEMOA : transferts, crédit 5 000 à 815 000 FCFA, assurances, vente en ligne et Web App PWA." />
-  <meta property="og:image" content="${publicOrigin}/pwa-512x512.png" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="RAHIM MONEY – Mobile Money, Crédit &amp; Paiements UEMOA" />
-  <meta name="twitter:description" content="Envoyez de l'argent, obtenez un crédit jusqu'à 815 000 FCFA et souscrivez une assurance avec RAHIM MONEY." />
-  <meta name="twitter:image" content="${publicOrigin}/pwa-512x512.png" />
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "WebApplication",
-    "name": "RAHIM MONEY",
-    "url": "${publicOrigin}/decouvrir",
-    "applicationCategory": "FinanceApplication",
-    "operatingSystem": "Android, iOS, Web",
-    "inLanguage": "fr",
-    "description": "Application financière mobile et web adaptée à la Côte d'Ivoire et à l'espace UEMOA.",
-    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "XOF" }
-  }
-  </script>
-</head>
-<body>
-  <main>
-    <h1>RAHIM MONEY – Mobile Money, Crédit &amp; Paiements UEMOA</h1>
-    <p>Plateforme financière nouvelle génération pour la Côte d'Ivoire et l'espace UEMOA : transferts rapides, crédit de 5 000 à 815 000 FCFA, assurances (accident de route, maison, risque naturel, scolaire, tout risque) et place de marché vérifiée.</p>
-    <ul>
-      <li><a href="${publicOrigin}/?access=web">Ouvrir l'application Web RAHIM MONEY</a></li>
-      <li><a href="${publicOrigin}/go">Accès rapide et partage</a></li>
-      <li><a href="https://wa.me/2250712629007">Service Client WhatsApp (+225 0712629007)</a></li>
-    </ul>
-  </main>
-</body>
-</html>`;
-    res.type('text/html').send(html);
+    res.redirect(302, `/?${params.toString()}`);
   });
 
   app.get('/api/health', (_req, res) => {
@@ -336,12 +171,14 @@ ${urls
     res.json({
       status: 'ok',
       service: 'rahim-money-core',
-      version: '7.3',
       currency: 'XOF',
       region: 'UEMOA-CI',
       firebaseDisabled: true,
       dbDriver: getDbDriver(),
-      pispiParticipant: pispiProd.participantCode,
+      pspConfigured: Boolean(process.env.PSP_API_KEY),
+      pispiConfigured: pispiProd.productionActivated,
+      pispiMissingCredentials: pispiProd.missingCredentials,
+      cardIssuerConfigured: Boolean(process.env.CARD_ISSUER_KEY),
     });
   });
 
@@ -369,8 +206,8 @@ ${urls
     res.json({
       appName: 'RAHIM MONEY',
       packageId: 'ci.rahimmoney.app',
-      versionName: '7.3',
-      versionCode: 73,
+      versionName: '1.0.0',
+      versionCode: 1,
       minSdk: 24,
       targetSdk: 35,
       apkAvailable: relMeta.available,
@@ -412,13 +249,15 @@ ${urls
       attempts: 0,
     });
 
+    const hasSmsGateway = Boolean(process.env.SMS_GATEWAY_KEY);
     res.json({
       challengeId,
       normalizedPhone: check.normalized,
       operatorHint: check.operatorHint,
       expiresAt,
-      deliveryMode: 'system_code',
-      previewOtp: code,
+      deliveryMode: hasSmsGateway ? 'sms_sent' : 'sandbox_preview',
+      // Only expose test code when no external SMS gateway is configured
+      previewOtp: hasSmsGateway ? undefined : code,
     });
   });
 
@@ -670,14 +509,37 @@ ${urls
     const totalAmount = amount + fee;
     const reference = `RM-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
+    // Production operations NEVER fake PSP settlement without configured accredited partner keys
+    const hasPartnerKey =
+      channel === 'pispi'
+        ? Boolean(process.env.PISPI_PARTNER_CERT)
+        : Boolean(process.env.PSP_API_KEY);
+
+    if (environment === 'production' && !hasPartnerKey) {
+      const result = {
+        settled: false,
+        status: 'awaiting_provider',
+        providerStatus: 'En attente de confirmation du prestataire financier agréé (mode pré-agrément)',
+        providerName: channel === 'pispi' ? 'Passerelle PI-SPI BCEAO' : 'Prestataire PSP Agréé UEMOA',
+        reference,
+        fee,
+        totalAmount,
+        flaggedSuspicious: amount >= 2000000,
+        flagReason: amount >= 2000000 ? 'Seuil de vigilance LBC/FT BCEAO (≥ 2 000 000 FCFA)' : '',
+      };
+      idempotencyCache.set(cacheKey, { createdAt: Date.now(), result });
+      res.json(result);
+      return;
+    }
+
     const result = {
       settled: true,
       status: environment === 'sandbox' ? 'sandbox_settled' : 'completed',
       providerStatus:
         environment === 'sandbox'
           ? 'Exécuté en mode Bac à Sable (Fonds de test uniquement)'
-          : 'Exécuté sur le registre interne RAHIM MONEY (contrôle admin)',
-      providerName: channel === 'pispi' ? 'PI-SPI UEMOA' : 'RAHIM MONEY Core',
+          : 'Confirmé par le prestataire agréé',
+      providerName: channel === 'pispi' ? 'PI-SPI Sandbox BCEAO' : 'RAHIM Ledger Sandbox',
       reference,
       fee,
       totalAmount,
@@ -689,10 +551,7 @@ ${urls
     res.json(result);
   });
 
-  const distPath = path.resolve(__dirname, 'dist');
-  const distIndexPath = path.join(distPath, 'index.html');
-
-  if (process.env.NODE_ENV !== 'production' || !fs.existsSync(distIndexPath)) {
+  if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -700,30 +559,16 @@ ${urls
     });
     app.use(vite.middlewares);
   } else {
+    const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('*', (req, res, next) => {
-      if (req.path.startsWith('/api/')) {
-        next();
-        return;
-      }
-      res.sendFile(distIndexPath);
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
-  const listenOnPort = (targetPort: number) => {
-    const srv = app.listen(targetPort, '0.0.0.0', () => {
-      console.log(`RAHIM MONEY server listening on http://0.0.0.0:${targetPort}`);
-    });
-    srv.on('error', (err: NodeJS.ErrnoException) => {
-      if (err.code === 'EADDRINUSE' && targetPort !== 3000) {
-        console.warn(`Port ${targetPort} déjà utilisé, bascule automatique sur le port 3000...`);
-        listenOnPort(3000);
-      } else {
-        throw err;
-      }
-    });
-  };
-  listenOnPort(PORT);
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`RAHIM MONEY server listening on http://0.0.0.0:${PORT}`);
+  });
 }
 
 startServer();

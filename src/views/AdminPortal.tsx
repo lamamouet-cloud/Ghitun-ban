@@ -3,38 +3,30 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
-  Banknote,
   BookOpen,
   CheckCircle2,
   CreditCard,
   Database,
   Download,
-  Eye,
   FileWarning,
   KeyRound,
   Landmark,
   Lock,
   LogOut,
-  MessageCircle,
   Moon,
-  Phone,
   Plus,
   RefreshCw,
   Search,
   Settings,
-  Shield,
   ShieldAlert,
   ShieldCheck,
-  ShoppingBag,
   Sliders,
   Sun,
   TicketCheck,
-  Trash2,
   UserCheck,
   UserPlus,
   Users,
   Wallet,
-  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -60,9 +52,6 @@ type AdminTab =
   | 'dashboard'
   | 'users'
   | 'verify'
-  | 'insurance'
-  | 'credits'
-  | 'sales'
   | 'cards'
   | 'ibans'
   | 'finance_center'
@@ -89,9 +78,6 @@ interface AdminStats {
   pendingDeposits?: number;
   pendingWithdrawals?: number;
   pendingBalanceOps?: number;
-  pendingInsuranceRequests?: number;
-  pendingCreditRequests?: number;
-  pendingSalesProducts?: number;
   ledgerBalanced: boolean;
   ledgerDebits: number;
   ledgerCredits: number;
@@ -108,7 +94,6 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
   // Bootstrap state
   const [bsUsername, setBsUsername] = useState('');
   const [bsEmail, setBsEmail] = useState('');
-  const [bsPhone, setBsPhone] = useState('+225 ');
   const [bsFullName, setBsFullName] = useState('');
   const [bsPassword, setBsPassword] = useState('');
   const [bsChallenge, setBsChallenge] = useState<{
@@ -118,15 +103,10 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
   } | null>(null);
   const [bsTotp, setBsTotp] = useState('');
 
-  // Login & 2FA recovery state
+  // Login state
   const [loginId, setLoginId] = useState('');
   const [loginPwd, setLoginPwd] = useState('');
   const [loginTotp, setLoginTotp] = useState('');
-  const [adminForgotMode, setAdminForgotMode] = useState(false);
-  const [fpIdentifier, setFpIdentifier] = useState('');
-  const [fpTotp, setFpTotp] = useState('');
-  const [fpNewPwd, setFpNewPwd] = useState('');
-  const [fpSuccess, setFpSuccess] = useState('');
 
   // Console state
   const [tab, setTab] = useState<AdminTab>('dashboard');
@@ -226,7 +206,6 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
   const [team, setTeam] = useState<Record<string, unknown>[]>([]);
   const [newAdmUsername, setNewAdmUsername] = useState('');
   const [newAdmEmail, setNewAdmEmail] = useState('');
-  const [newAdmPhone, setNewAdmPhone] = useState('+225 ');
   const [newAdmFullName, setNewAdmFullName] = useState('');
   const [newAdmPassword, setNewAdmPassword] = useState('');
   const [newAdmRole, setNewAdmRole] = useState<AdminRole>('VERIFICATION_AGENT');
@@ -241,41 +220,6 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
     username: string;
     logs: Record<string, unknown>[];
   } | null>(null);
-
-  // Insurance, Credit & Marketplace Sales Admin state
-  const [insuranceData, setInsuranceData] = useState<{
-    options: Record<string, unknown>[];
-    requests: Record<string, unknown>[];
-  }>({ options: [], requests: [] });
-  const [insNotes, setInsNotes] = useState<Record<string, string>>({});
-  const [newInsFamily, setNewInsFamily] = useState('Assurance accident de route');
-  const [newInsSubOption, setNewInsSubOption] = useState('');
-  const [newInsTitle, setNewInsTitle] = useState('');
-  const [newInsDesc, setNewInsDesc] = useState('');
-  const [newInsPremium, setNewInsPremium] = useState('5000');
-  const [newInsCoverage, setNewInsCoverage] = useState('500000');
-
-  const [creditsData, setCreditsData] = useState<{
-    options: Record<string, unknown>[];
-    requests: Record<string, unknown>[];
-  }>({ options: [], requests: [] });
-  const [credNotes, setCredNotes] = useState<Record<string, string>>({});
-  const [credDisburseMap, setCredDisburseMap] = useState<Record<string, boolean>>({});
-  const [newCredTitle, setNewCredTitle] = useState('');
-  const [newCredMin, setNewCredMin] = useState('5000');
-  const [newCredMax, setNewCredMax] = useState('815000');
-  const [newCredDuration, setNewCredDuration] = useState('6');
-  const [newCredRate, setNewCredRate] = useState('5');
-  const [newCredDesc, setNewCredDesc] = useState('');
-
-  const [salesData, setSalesData] = useState<{
-    categories: Record<string, unknown>[];
-    products: Record<string, unknown>[];
-  }>({ categories: [], products: [] });
-  const [salesNotes, setSalesNotes] = useState<Record<string, string>>({});
-  const [newCatName, setNewCatName] = useState('');
-  const [newCatDesc, setNewCatDesc] = useState('');
-  const [lightboxImage, setLightboxImage] = useState<{ title: string; url: string } | null>(null);
 
   // Tickets & Security state
   const [tickets, setTickets] = useState<Record<string, unknown>[]>([]);
@@ -334,21 +278,6 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
       } else if (tab === 'verify' && hasPerm('ADMIN_VERIFY_KYC')) {
         const vRes = await adminApiFetch<{ verifications: Record<string, unknown>[] }>('/api/admin/verify/queue');
         setVerifications(vRes.verifications);
-      } else if (tab === 'insurance' && hasPerm('ADMIN_VERIFY_KYC')) {
-        const iRes = await adminApiFetch<{ options: Record<string, unknown>[]; requests: Record<string, unknown>[] }>(
-          '/api/admin/insurance/overview'
-        );
-        setInsuranceData(iRes);
-      } else if (tab === 'credits' && hasPerm('ADMIN_VERIFY_KYC')) {
-        const cRes = await adminApiFetch<{ options: Record<string, unknown>[]; requests: Record<string, unknown>[] }>(
-          '/api/admin/credits/overview'
-        );
-        setCreditsData(cRes);
-      } else if (tab === 'sales' && hasPerm('ADMIN_VERIFY_KYC')) {
-        const sRes = await adminApiFetch<{ categories: Record<string, unknown>[]; products: Record<string, unknown>[] }>(
-          '/api/admin/sales/overview'
-        );
-        setSalesData(sRes);
       } else if (tab === 'cards' && hasPerm('ADMIN_MANAGE_CARDS')) {
         const cRes = await adminApiFetch<{ cards: Record<string, unknown>[]; cardTransactions: Record<string, unknown>[] }>(
           '/api/admin/cards'
@@ -459,7 +388,6 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
           body: JSON.stringify({
             username: bsUsername,
             email: bsEmail,
-            phone: bsPhone,
             fullName: bsFullName,
             password: bsPassword,
           }),
@@ -521,34 +449,6 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
       setLoginTotp('');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Échec authentification.');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleAdminForgotPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError('');
-    setFpSuccess('');
-    setAuthLoading(true);
-    try {
-      await adminApiFetch('/api/admin/auth/forgot-password', {
-        method: 'POST',
-        body: JSON.stringify({
-          identifier: fpIdentifier,
-          totpCode: fpTotp,
-          newPassword: fpNewPwd,
-        }),
-      });
-      setFpSuccess('Mot de passe administrateur réinitialisé avec succès via 2FA. Connectez-vous maintenant.');
-      setLoginId(fpIdentifier);
-      setFpTotp('');
-      setFpNewPwd('');
-      setTimeout(() => {
-        setAdminForgotMode(false);
-      }, 1500);
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Réinitialisation impossible.');
     } finally {
       setAuthLoading(false);
     }
@@ -710,7 +610,6 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
         body: JSON.stringify({
           username: newAdmUsername,
           email: newAdmEmail,
-          phone: newAdmPhone,
           fullName: newAdmFullName,
           password: newAdmPassword,
           role: newAdmRole,
@@ -720,7 +619,6 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
       setCreatedAdminTotp(res);
       setNewAdmUsername('');
       setNewAdmEmail('');
-      setNewAdmPhone('+225 ');
       setNewAdmFullName('');
       setNewAdmPassword('');
       setNewAdmResp('');
@@ -745,148 +643,28 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
     }
   };
 
-  const handleReviewInsurance = async (reqId: string, status: 'VALIDE' | 'EN_EXAMEN' | 'REFUSE') => {
+  const handleDeleteAdmin = async (id: string, username: string) => {
+    if (!window.confirm(`Voulez-vous vraiment supprimer définitivement l'administrateur @${username} ?`)) return;
     setGlobalError('');
     try {
-      await adminApiFetch(`/api/admin/insurance/requests/${reqId}/review`, {
-        method: 'POST',
-        body: JSON.stringify({ status, adminNotes: insNotes[reqId] || '' }),
-      });
-      showNotice(`Demande d’assurance marquée ${status}.`);
+      await adminApiFetch(`/api/admin/team/${id}`, { method: 'DELETE' });
+      showNotice(`Administrateur @${username} supprimé.`);
       await loadActiveTabData();
     } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : 'Erreur décision assurance.');
+      setGlobalError(err instanceof Error ? err.message : 'Erreur suppression administrateur.');
     }
   };
 
-  const handleCreateInsuranceOption = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleDeleteUser = async (userId: string, rahimId: string) => {
+    if (!window.confirm(`Voulez-vous vraiment supprimer définitivement l'utilisateur ${rahimId} et ses données ?`)) return;
     setGlobalError('');
     try {
-      await adminApiFetch('/api/admin/insurance/options', {
-        method: 'POST',
-        body: JSON.stringify({
-          family: newInsFamily,
-          subOption: newInsSubOption,
-          title: newInsTitle,
-          description: newInsDesc,
-          monthlyPremium: Number(newInsPremium),
-          coverageAmount: Number(newInsCoverage),
-        }),
-      });
-      setNewInsSubOption('');
-      setNewInsTitle('');
-      setNewInsDesc('');
-      showNotice('Nouvelle formule d’assurance ajoutée.');
+      await adminApiFetch(`/api/admin/users/${userId}`, { method: 'DELETE' });
+      setSelectedUserDetail(null);
+      showNotice(`Utilisateur ${rahimId} supprimé.`);
       await loadActiveTabData();
     } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : 'Erreur ajout option assurance.');
-    }
-  };
-
-  const handleDeleteInsuranceOption = async (optId: string) => {
-    setGlobalError('');
-    try {
-      await adminApiFetch(`/api/admin/insurance/options/${optId}`, { method: 'DELETE' });
-      showNotice('Formule d’assurance supprimée.');
-      await loadActiveTabData();
-    } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : 'Erreur suppression formule assurance.');
-    }
-  };
-
-  const handleReviewCredit = async (reqId: string, status: 'VALIDE' | 'EN_EXAMEN' | 'REFUSE') => {
-    setGlobalError('');
-    try {
-      await adminApiFetch(`/api/admin/credits/requests/${reqId}/review`, {
-        method: 'POST',
-        body: JSON.stringify({
-          status,
-          adminNotes: credNotes[reqId] || '',
-          disburseToWallet: status === 'VALIDE' ? Boolean(credDisburseMap[reqId]) : false,
-        }),
-      });
-      showNotice(`Dossier crédit marqué ${status}.`);
-      await loadActiveTabData();
-    } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : 'Erreur décision crédit.');
-    }
-  };
-
-  const handleCreateCreditOption = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setGlobalError('');
-    try {
-      await adminApiFetch('/api/admin/credits/options', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: newCredTitle,
-          minAmount: Number(newCredMin),
-          maxAmount: Number(newCredMax),
-          durationMonths: Number(newCredDuration),
-          interestRatePct: Number(newCredRate),
-          description: newCredDesc,
-        }),
-      });
-      setNewCredTitle('');
-      setNewCredDesc('');
-      showNotice('Nouvelle formule de crédit ajoutée.');
-      await loadActiveTabData();
-    } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : 'Erreur ajout formule crédit.');
-    }
-  };
-
-  const handleDeleteCreditOption = async (optId: string) => {
-    setGlobalError('');
-    try {
-      await adminApiFetch(`/api/admin/credits/options/${optId}`, { method: 'DELETE' });
-      showNotice('Formule de crédit supprimée.');
-      await loadActiveTabData();
-    } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : 'Erreur suppression formule crédit.');
-    }
-  };
-
-  const handleReviewProduct = async (prodId: string, status: 'VALIDE' | 'REFUSE') => {
-    setGlobalError('');
-    try {
-      await adminApiFetch(`/api/admin/sales/products/${prodId}/review`, {
-        method: 'POST',
-        body: JSON.stringify({ status, adminNotes: salesNotes[prodId] || '' }),
-      });
-      showNotice(`Annonce produit marquée ${status}.`);
-      await loadActiveTabData();
-    } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : 'Erreur validation produit.');
-    }
-  };
-
-  const handleCreateCategory = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setGlobalError('');
-    try {
-      await adminApiFetch('/api/admin/sales/categories', {
-        method: 'POST',
-        body: JSON.stringify({ name: newCatName, description: newCatDesc }),
-      });
-      setNewCatName('');
-      setNewCatDesc('');
-      showNotice('Catégorie ajoutée.');
-      await loadActiveTabData();
-    } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : 'Erreur création catégorie.');
-    }
-  };
-
-  const handleDeleteCategory = async (catId: string) => {
-    setGlobalError('');
-    try {
-      await adminApiFetch(`/api/admin/sales/categories/${catId}`, { method: 'DELETE' });
-      showNotice('Catégorie supprimée.');
-      await loadActiveTabData();
-    } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : 'Erreur suppression catégorie.');
+      setGlobalError(err instanceof Error ? err.message : 'Erreur suppression utilisateur.');
     }
   };
 
@@ -1067,9 +845,6 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
     { id: 'dashboard', label: 'Tableau de bord', icon: <Activity className="w-4 h-4" />, visible: true },
     { id: 'users', label: 'Utilisateurs', icon: <Users className="w-4 h-4" />, visible: hasPerm('ADMIN_VIEW_USERS') },
     { id: 'verify', label: 'RAHIM VERIFY', icon: <UserCheck className="w-4 h-4" />, visible: hasPerm('ADMIN_VERIFY_KYC') },
-    { id: 'insurance', label: 'Assurances', icon: <Shield className="w-4 h-4" />, visible: hasPerm('ADMIN_VERIFY_KYC') },
-    { id: 'credits', label: 'Crédits', icon: <Banknote className="w-4 h-4" />, visible: hasPerm('ADMIN_VERIFY_KYC') },
-    { id: 'sales', label: 'Vente & Produits', icon: <ShoppingBag className="w-4 h-4" />, visible: hasPerm('ADMIN_VERIFY_KYC') },
     { id: 'cards', label: 'Cartes', icon: <CreditCard className="w-4 h-4" />, visible: hasPerm('ADMIN_MANAGE_CARDS') },
     { id: 'ibans', label: 'IBAN', icon: <Landmark className="w-4 h-4" />, visible: hasPerm('ADMIN_MANAGE_IBANS') },
     { id: 'finance_center', label: 'Centre Financier', icon: <Wallet className="w-4 h-4" />, visible: hasPerm('ADMIN_FINANCE_VIEW') },
@@ -1219,19 +994,6 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        Téléphone administrateur (connexion rapide + Google Auth 2FA)
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        value={bsPhone}
-                        onChange={(e) => setBsPhone(e.target.value)}
-                        placeholder="+225 07 XX XX XX XX"
-                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono text-sm text-[#07142E] dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                         Mot de passe fort (10 caractères min.)
                       </label>
                       <input
@@ -1306,93 +1068,6 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
                   </button>
                 </form>
               )
-            ) : adminForgotMode ? (
-              <>
-                <div className="space-y-1.5">
-                  <p className="text-xs font-bold tracking-wider text-[#0057FF] dark:text-[#60A5FA]">
-                    RÉCUPÉRATION ADMINISTRATEUR 2FA
-                  </p>
-                  <h1 className="font-display text-2xl font-extrabold text-[#07142E] dark:text-white">
-                    Mot de passe administrateur oublié
-                  </h1>
-                  <p className="text-xs text-slate-600 dark:text-slate-300">
-                    Réinitialisez votre mot de passe à l’aide de votre téléphone/identifiant et du code à 6 chiffres Google Authenticator 2FA.
-                  </p>
-                </div>
-
-                {authError && (
-                  <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
-                    {authError}
-                  </div>
-                )}
-                {fpSuccess && (
-                  <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-700 dark:text-emerald-300">
-                    {fpSuccess}
-                  </div>
-                )}
-
-                <form onSubmit={handleAdminForgotPassword} className="space-y-3.5">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Téléphone, identifiant ou e-mail administrateur
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={fpIdentifier}
-                      onChange={(e) => setFpIdentifier(e.target.value)}
-                      placeholder="+225 07... ou rahim.super"
-                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-[#07142E] dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Code Google Authenticator 2FA (6 chiffres)
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      required
-                      value={fpTotp}
-                      onChange={(e) => setFpTotp(e.target.value.replace(/\D/g, ''))}
-                      placeholder="000000"
-                      className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono text-base tracking-widest text-[#07142E] dark:text-white tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Nouveau mot de passe (10 caractères min.)
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={10}
-                      value={fpNewPwd}
-                      onChange={(e) => setFpNewPwd(e.target.value)}
-                      placeholder="••••••••••••"
-                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-[#07142E] dark:text-white"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={authLoading || fpTotp.length !== 6}
-                    className="w-full min-h-[46px] rounded-xl bg-[#0057FF] hover:bg-[#0046D5] text-white text-sm font-semibold disabled:opacity-50"
-                  >
-                    {authLoading ? 'Validation 2FA...' : 'Réinitialiser le mot de passe'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAdminForgotMode(false);
-                      setAuthError('');
-                    }}
-                    className="w-full text-xs text-slate-500 hover:text-[#0057FF] font-semibold"
-                  >
-                    Retour à la connexion administrateur
-                  </button>
-                </form>
-              </>
             ) : (
               <>
                 <div className="space-y-1.5">
@@ -1403,7 +1078,7 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
                     Connexion Console RAHIM MONEY
                   </h1>
                   <p className="text-xs text-slate-600 dark:text-slate-300">
-                    Connectez-vous par numéro de téléphone, identifiant ou e-mail + mot de passe + code Google Authenticator 2FA.
+                    Saisissez votre identifiant, mot de passe personnel et votre code d’authentification à deux facteurs (2FA).
                   </p>
                 </div>
 
@@ -1416,14 +1091,14 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
                 <form onSubmit={handleAdminLogin} className="space-y-3.5">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Téléphone, identifiant ou e-mail administrateur
+                      Identifiant ou e-mail administrateur
                     </label>
                     <input
                       type="text"
                       required
                       value={loginId}
                       onChange={(e) => setLoginId(e.target.value)}
-                      placeholder="+225 07..., rahim.super ou email"
+                      placeholder="rahim.super"
                       className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-[#07142E] dark:text-white"
                     />
                   </div>
@@ -1442,7 +1117,7 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Code Google Authenticator 2FA (6 chiffres)
+                      Code 2FA (6 chiffres)
                     </label>
                     <input
                       type="text"
@@ -1461,17 +1136,6 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
                     className="w-full min-h-[46px] rounded-xl bg-[#0057FF] hover:bg-[#0046D5] text-white text-sm font-semibold"
                   >
                     {authLoading ? 'Vérification...' : 'Ouvrir le portail d’administration'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAdminForgotMode(true);
-                      setAuthError('');
-                      setFpSuccess('');
-                    }}
-                    className="w-full text-xs font-semibold text-[#0057FF] dark:text-[#60A5FA] hover:underline pt-1"
-                  >
-                    Mot de passe oublié ? (Récupération via 2FA)
                   </button>
                 </form>
               </>
@@ -1605,12 +1269,7 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
                     Réclamations clients ouvertes : <strong>{stats.pendingTickets}</strong>
                   </p>
                   <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
-                    Dépôts OM/Wave : <strong>{stats.pendingDeposits ?? 0}</strong> · Retraits : <strong>{stats.pendingWithdrawals ?? 0}</strong>
-                  </p>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
-                    Assurances : <strong>{stats.pendingInsuranceRequests ?? 0}</strong> · Crédits :{' '}
-                    <strong>{stats.pendingCreditRequests ?? 0}</strong> · Produits Vente :{' '}
-                    <strong>{stats.pendingSalesProducts ?? 0}</strong>
+                    Dépôts OM/Wave à contrôler : <strong>{stats.pendingDeposits ?? 0}</strong> · Retraits : <strong>{stats.pendingWithdrawals ?? 0}</strong>
                   </p>
                   <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
                     Ajustements 2e approbation : <strong>{(stats.pendingAdjustments || 0) + (stats.pendingBalanceOps || 0)}</strong>
@@ -1935,10 +1594,13 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
                             >
                               Réactiver
                             </button>
-                            <span className="min-h-[34px] px-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5">
-                              <Lock className="w-3.5 h-3.5" />
-                              Compte protégé à vie
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteUser(String(selectedUserDetail.user.id), String(selectedUserDetail.user.rahim_id))}
+                              className="min-h-[34px] px-3 rounded-lg bg-red-800 hover:bg-red-900 text-white text-xs font-semibold"
+                            >
+                              Supprimer compte
+                            </button>
                           </div>
                         </div>
                       )}
@@ -1947,21 +1609,41 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
                 </div>
               </div>
 
-              {/* Lifetime Account Protection Summary */}
-              <div className="bg-white dark:bg-[#0B1730] border border-emerald-200 dark:border-emerald-900 rounded-2xl p-5 space-y-2">
-                <h2 className="text-sm font-bold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-2">
-                  <Lock className="w-4 h-4" />
-                  Protection à vie des comptes utilisateurs (Suppression désactivée)
+              {/* Deletion Requests */}
+              <div className="bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
+                <h2 className="text-sm font-bold">
+                  Demandes de suppression de compte (Conservation légale du Grand Livre)
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Tous les comptes clients RAHIM MONEY sont protégés à vie contre toute suppression. Aucun compte utilisateur ne peut être supprimé ni depuis l’application client ni depuis l’administration.
-                </p>
-                {deletionRequests.length > 0 && (
-                  <div className="pt-2 divide-y divide-slate-100 dark:divide-slate-800">
+                {deletionRequests.length === 0 ? (
+                  <p className="text-xs text-slate-500">Aucune demande de suppression en cours.</p>
+                ) : (
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
                     {deletionRequests.map((d) => (
-                      <div key={String(d.id)} className="py-2 flex items-center justify-between text-xs">
-                        <span>{String(d.rahim_id)} · {String(d.reason)}</span>
-                        <span className="font-mono font-bold text-slate-500">{String(d.status)}</span>
+                      <div key={String(d.id)} className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div>
+                          <p className="font-bold">
+                            {String(d.rahim_id)} · Statut : {String(d.status)}
+                          </p>
+                          <p className="text-slate-500">Motif : {String(d.reason)}</p>
+                        </div>
+                        {d.status === 'PENDING' && hasPerm('ADMIN_DELETION_PROCESS') && (
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleProcessDeletion(String(d.id), 'APPROVED_ANONYMIZED')}
+                              className="min-h-[34px] px-3 rounded-lg bg-[#07142E] text-white font-semibold"
+                            >
+                              Anonymiser PII (Conserver Grand Livre)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleProcessDeletion(String(d.id), 'REJECTED_RETENTION')}
+                              className="min-h-[34px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold"
+                            >
+                              Rejeter
+                            </button>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -2978,13 +2660,6 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
                       className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs"
                     />
                   </div>
-                  <input
-                    type="tel"
-                    value={newAdmPhone}
-                    onChange={(e) => setNewAdmPhone(e.target.value)}
-                    placeholder="Téléphone (+225 07 XX XX XX XX)"
-                    className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono text-xs"
-                  />
                   <select
                     value={newAdmRole}
                     onChange={(e) => setNewAdmRole(e.target.value as AdminRole)}
@@ -3031,7 +2706,7 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
                             </p>
                             <p className="text-slate-500">
                               {roleLabels[m.role as AdminRole] || String(m.role)} · Statut :{' '}
-                              <strong>{String(m.status)}</strong> {m.phone ? `· ${String(m.phone)}` : ''}
+                              <strong>{String(m.status)}</strong>
                             </p>
                             {Boolean(m.responsibilities) && (
                               <p className="text-[11px] text-slate-400">{String(m.responsibilities)}</p>
@@ -3263,605 +2938,8 @@ export function AdminPortal({ darkMode, onToggleDark, onExitAdmin }: AdminPortal
               )}
             </div>
           )}
-
-          {/* TAB: ASSURANCES (ÉVALUATION & AJOUT OPTIONS) */}
-          {tab === 'insurance' && (
-            <div className="space-y-6">
-              <div className="bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-                <h2 className="font-display text-base font-bold">
-                  Demandes d’assurance à évaluer ({insuranceData.requests.length})
-                </h2>
-                {insuranceData.requests.length === 0 ? (
-                  <p className="text-xs text-slate-500">Aucune demande d’assurance pour le moment.</p>
-                ) : (
-                  <div className="space-y-3">
-                    {insuranceData.requests.map((r) => {
-                      const rid = String(r.id);
-                      return (
-                        <div key={rid} className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 space-y-2.5 text-xs">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <p className="font-bold">
-                                <span className="font-mono text-[#0057FF]">{String(r.reference)}</span> · {String(r.title)} ({String(r.family)} / {String(r.sub_option)})
-                              </p>
-                              <p className="text-slate-500">
-                                Client : {String(r.first_name || '')} {String(r.last_name || '')} ({String(r.rahim_id || r.user_id)}) · Tél : {String(r.phone)}
-                              </p>
-                            </div>
-                            <span className="font-mono font-bold text-[#0057FF]">
-                              {formatFCFA(Number(r.monthly_premium || 0))}/mois · {String(r.status)}
-                            </span>
-                          </div>
-                          <p className="text-slate-600 dark:text-slate-300">
-                            <strong>Bénéficiaire :</strong> {String(r.beneficiary_details)} · <strong>Détails bien/véhicule :</strong> {String(r.asset_details || '—')}
-                          </p>
-                          <div className="flex flex-col sm:flex-row gap-2">
-                            <input
-                              type="text"
-                              value={insNotes[rid] ?? String(r.admin_notes || '')}
-                              onChange={(e) => setInsNotes((p) => ({ ...p, [rid]: e.target.value }))}
-                              placeholder="Notes / décision administrateur..."
-                              className="flex-1 min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                            />
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                onClick={() => void handleReviewInsurance(rid, 'VALIDE')}
-                                className="min-h-[38px] px-3 rounded-xl bg-emerald-600 text-white font-semibold"
-                              >
-                                Valider
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleReviewInsurance(rid, 'EN_EXAMEN')}
-                                className="min-h-[38px] px-3 rounded-xl bg-amber-600 text-white font-semibold"
-                              >
-                                Examen
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleReviewInsurance(rid, 'REFUSE')}
-                                className="min-h-[38px] px-3 rounded-xl bg-red-600 text-white font-semibold"
-                              >
-                                Refuser
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                {hasPerm('ADMIN_FINANCE_ADJUST') && (
-                  <form
-                    onSubmit={handleCreateInsuranceOption}
-                    className="lg:col-span-5 bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 text-xs"
-                  >
-                    <h3 className="font-display text-sm font-bold flex items-center gap-2">
-                      <Plus className="w-4 h-4 text-[#0057FF]" />
-                      Ajouter une option d’assurance
-                    </h3>
-                    <input
-                      type="text"
-                      required
-                      value={newInsFamily}
-                      onChange={(e) => setNewInsFamily(e.target.value)}
-                      placeholder="Famille (ex. Assurance accident de route, Assurance maison...)"
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
-                    />
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        required
-                        value={newInsSubOption}
-                        onChange={(e) => setNewInsSubOption(e.target.value)}
-                        placeholder="Sous-option (ex. Moto, Villa)"
-                        className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={newInsTitle}
-                        onChange={(e) => setNewInsTitle(e.target.value)}
-                        placeholder="Titre de la formule"
-                        className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="number"
-                        min={100}
-                        required
-                        value={newInsPremium}
-                        onChange={(e) => setNewInsPremium(e.target.value)}
-                        placeholder="Prime mensuelle (FCFA)"
-                        className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
-                      />
-                      <input
-                        type="number"
-                        min={10000}
-                        required
-                        value={newInsCoverage}
-                        onChange={(e) => setNewInsCoverage(e.target.value)}
-                        placeholder="Plafond couverture (FCFA)"
-                        className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
-                      />
-                    </div>
-                    <textarea
-                      rows={2}
-                      value={newInsDesc}
-                      onChange={(e) => setNewInsDesc(e.target.value)}
-                      placeholder="Description des garanties..."
-                      className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
-                    />
-                    <button type="submit" className="w-full min-h-[42px] rounded-xl bg-[#0057FF] text-white font-semibold">
-                      Ajouter cette formule au catalogue
-                    </button>
-                  </form>
-                )}
-
-                <div className="lg:col-span-7 bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 text-xs">
-                  <h3 className="font-display text-sm font-bold">
-                    Options d’assurance actives ({insuranceData.options.length})
-                  </h3>
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[380px] overflow-y-auto">
-                    {insuranceData.options.map((o) => (
-                      <div key={String(o.id)} className="py-2.5 flex items-center justify-between gap-2">
-                        <div>
-                          <p className="font-bold">
-                            {String(o.family)} · {String(o.sub_option)} — {String(o.title)}
-                          </p>
-                          <p className="text-slate-500 font-mono">
-                            {formatFCFA(Number(o.monthly_premium || 0))}/mois · Plafond {formatFCFA(Number(o.coverage_amount || 0))}
-                          </p>
-                        </div>
-                        {hasPerm('ADMIN_FINANCE_ADJUST') && (
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteInsuranceOption(String(o.id))}
-                            className="p-2 text-slate-400 hover:text-red-500"
-                            aria-label="Supprimer option assurance"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB: CRÉDITS (ÉVALUATION PHOTOS FACTURE & CNI + AJOUT OPTIONS) */}
-          {tab === 'credits' && (
-            <div className="space-y-6">
-              <div className="bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-                <h2 className="font-display text-base font-bold">
-                  Demandes de crédit (5 000 F à 815 000 F) ({creditsData.requests.length})
-                </h2>
-                {creditsData.requests.length === 0 ? (
-                  <p className="text-xs text-slate-500">Aucune demande de crédit enregistrée.</p>
-                ) : (
-                  <div className="space-y-4">
-                    {creditsData.requests.map((c) => {
-                      const cid = String(c.id);
-                      const invPhoto = String(c.invoice_photo_data || '');
-                      const idPhoto = String(c.id_photo_data || '');
-                      return (
-                        <div key={cid} className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 space-y-3 text-xs">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <p className="font-bold text-sm">
-                                <span className="font-mono text-[#0057FF]">{String(c.reference)}</span> ·{' '}
-                                {String(c.first_name || '')} {String(c.last_name || '')} ({String(c.rahim_id || c.user_id)})
-                              </p>
-                              <p className="text-slate-500">
-                                N° Facture : <span className="font-mono">{String(c.invoice_number)}</span> · N° Pièce : <span className="font-mono">{String(c.id_number)}</span> · Durée : {String(c.duration_months)} mois
-                              </p>
-                            </div>
-                            <div className="text-right">
-                              <p className="font-mono text-base font-extrabold text-[#0057FF]">{formatFCFA(Number(c.amount || 0))}</p>
-                              <p className="font-bold">{String(c.status)}</p>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap gap-3 text-[11px]">
-                            <a
-                              href={`https://wa.me/${String(c.whatsapp_phone || '').replace(/\D/g, '')}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 font-semibold inline-flex items-center gap-1"
-                            >
-                              <MessageCircle className="w-3.5 h-3.5" />
-                              WhatsApp : {String(c.whatsapp_phone)}
-                            </a>
-                            <span className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 font-mono">
-                              Tél : {String(c.personal_phone)}
-                            </span>
-                            <span className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-800">
-                              E-mail : {String(c.email)}
-                            </span>
-                            {Boolean(c.purpose) && <span>Motif : {String(c.purpose)}</span>}
-                          </div>
-
-                          {/* Preuves photos cliquables */}
-                          <div className="flex flex-wrap gap-3">
-                            {invPhoto && (
-                              <button
-                                type="button"
-                                onClick={() => setLightboxImage({ title: `Facture ${String(c.invoice_number)}`, url: invPhoto })}
-                                className="flex items-center gap-2 p-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:border-[#0057FF]"
-                              >
-                                <img src={invPhoto} alt="Facture" className="w-14 h-14 rounded-lg object-cover" />
-                                <span className="font-semibold inline-flex items-center gap-1">
-                                  <Eye className="w-3.5 h-3.5 text-[#0057FF]" />
-                                  Voir photo facture
-                                </span>
-                              </button>
-                            )}
-                            {idPhoto && (
-                              <button
-                                type="button"
-                                onClick={() => setLightboxImage({ title: `Pièce d’identité ${String(c.id_number)}`, url: idPhoto })}
-                                className="flex items-center gap-2 p-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:border-[#0057FF]"
-                              >
-                                <img src={idPhoto} alt="Pièce d'identité" className="w-14 h-14 rounded-lg object-cover" />
-                                <span className="font-semibold inline-flex items-center gap-1">
-                                  <Eye className="w-3.5 h-3.5 text-[#0057FF]" />
-                                  Voir pièce d’identité
-                                </span>
-                              </button>
-                            )}
-                          </div>
-
-                          <label className="inline-flex items-center gap-2 cursor-pointer font-semibold">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(credDisburseMap[cid])}
-                              onChange={(e) => setCredDisburseMap((p) => ({ ...p, [cid]: e.target.checked }))}
-                            />
-                            <span>Créditer le portefeuille client ({formatFCFA(Number(c.amount || 0))}) lors de la validation</span>
-                          </label>
-
-                          <div className="flex flex-col sm:flex-row gap-2">
-                            <input
-                              type="text"
-                              value={credNotes[cid] ?? String(c.admin_notes || '')}
-                              onChange={(e) => setCredNotes((p) => ({ ...p, [cid]: e.target.value }))}
-                              placeholder="Observation / motif de validation ou refus..."
-                              className="flex-1 min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                            />
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                onClick={() => void handleReviewCredit(cid, 'VALIDE')}
-                                className="min-h-[38px] px-3 rounded-xl bg-emerald-600 text-white font-semibold"
-                              >
-                                Valider
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleReviewCredit(cid, 'EN_EXAMEN')}
-                                className="min-h-[38px] px-3 rounded-xl bg-amber-600 text-white font-semibold"
-                              >
-                                Examen
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleReviewCredit(cid, 'REFUSE')}
-                                className="min-h-[38px] px-3 rounded-xl bg-red-600 text-white font-semibold"
-                              >
-                                Refuser
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                {hasPerm('ADMIN_FINANCE_ADJUST') && (
-                  <form
-                    onSubmit={handleCreateCreditOption}
-                    className="lg:col-span-5 bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 text-xs"
-                  >
-                    <h3 className="font-display text-sm font-bold flex items-center gap-2">
-                      <Plus className="w-4 h-4 text-[#0057FF]" />
-                      Ajouter une option de crédit (5 000 – 815 000 F)
-                    </h3>
-                    <input
-                      type="text"
-                      required
-                      value={newCredTitle}
-                      onChange={(e) => setNewCredTitle(e.target.value)}
-                      placeholder="Nom de la formule"
-                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
-                    />
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="number"
-                        min={5000}
-                        max={815000}
-                        required
-                        value={newCredMin}
-                        onChange={(e) => setNewCredMin(e.target.value)}
-                        placeholder="Min FCFA (5000)"
-                        className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
-                      />
-                      <input
-                        type="number"
-                        min={5000}
-                        max={815000}
-                        required
-                        value={newCredMax}
-                        onChange={(e) => setNewCredMax(e.target.value)}
-                        placeholder="Max FCFA (815000)"
-                        className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="number"
-                        min={1}
-                        required
-                        value={newCredDuration}
-                        onChange={(e) => setNewCredDuration(e.target.value)}
-                        placeholder="Durée (mois)"
-                        className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
-                      />
-                      <input
-                        type="number"
-                        step="0.5"
-                        required
-                        value={newCredRate}
-                        onChange={(e) => setNewCredRate(e.target.value)}
-                        placeholder="Taux (%)"
-                        className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 font-mono"
-                      />
-                    </div>
-                    <textarea
-                      rows={2}
-                      value={newCredDesc}
-                      onChange={(e) => setNewCredDesc(e.target.value)}
-                      placeholder="Conditions / description..."
-                      className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
-                    />
-                    <button type="submit" className="w-full min-h-[42px] rounded-xl bg-[#0057FF] text-white font-semibold">
-                      Ajouter cette option de crédit
-                    </button>
-                  </form>
-                )}
-
-                <div className="lg:col-span-7 bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 text-xs">
-                  <h3 className="font-display text-sm font-bold">
-                    Formules de crédit disponibles ({creditsData.options.length})
-                  </h3>
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[360px] overflow-y-auto">
-                    {creditsData.options.map((o) => (
-                      <div key={String(o.id)} className="py-2.5 flex items-center justify-between gap-2">
-                        <div>
-                          <p className="font-bold">{String(o.title)}</p>
-                          <p className="text-slate-500 font-mono">
-                            {formatFCFA(Number(o.min_amount || 0))} – {formatFCFA(Number(o.max_amount || 0))} · {String(o.duration_months)} mois ({String(o.interest_rate_pct)}%)
-                          </p>
-                        </div>
-                        {hasPerm('ADMIN_FINANCE_ADJUST') && (
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteCreditOption(String(o.id))}
-                            className="p-2 text-slate-400 hover:text-red-500"
-                            aria-label="Supprimer formule crédit"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB: VENTE & PRODUITS (VÉRIFICATION IMAGES & DESCRIPTIONS + CATÉGORIES) */}
-          {tab === 'sales' && (
-            <div className="space-y-6">
-              <div className="bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-                <h2 className="font-display text-base font-bold">
-                  Produits soumis à vérification ({salesData.products.length})
-                </h2>
-                {salesData.products.length === 0 ? (
-                  <p className="text-xs text-slate-500">Aucun produit soumis pour le moment.</p>
-                ) : (
-                  <div className="space-y-4">
-                    {salesData.products.map((p) => {
-                      const pid = String(p.id);
-                      let imgs: string[] = [];
-                      try {
-                        imgs = JSON.parse(String(p.images_json || '[]'));
-                      } catch {
-                        imgs = [];
-                      }
-                      return (
-                        <div key={pid} className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 space-y-3 text-xs">
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                              <p className="font-bold text-sm">
-                                <span className="font-mono text-[#0057FF]">{String(p.reference)}</span> · {String(p.title)}
-                              </p>
-                              <p className="text-slate-500">
-                                Catégorie : <strong>{String(p.category_name)}</strong> · Vendeur : {String(p.seller_name)} ({String(p.rahim_id || p.seller_user_id)})
-                              </p>
-                              <p className="text-slate-500 inline-flex items-center gap-2 pt-0.5">
-                                <Phone className="w-3.5 h-3.5" /> {String(p.seller_phone)} · WhatsApp : {String(p.seller_whatsapp)}
-                              </p>
-                            </div>
-                            <div className="text-right">
-                              <p className="font-mono text-base font-extrabold text-[#0057FF]">{formatFCFA(Number(p.price || 0))}</p>
-                              <span
-                                className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${
-                                  p.status === 'VALIDE'
-                                    ? 'bg-emerald-100 text-emerald-700'
-                                    : p.status === 'REFUSE'
-                                      ? 'bg-red-100 text-red-700'
-                                      : 'bg-amber-100 text-amber-700'
-                                }`}
-                              >
-                                {String(p.status)}
-                              </span>
-                            </div>
-                          </div>
-
-                          <p className="p-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 leading-relaxed">
-                            {String(p.description)}
-                          </p>
-
-                          {imgs.length > 0 && (
-                            <div className="flex flex-wrap gap-2">
-                              {imgs.map((img, i) => (
-                                <button
-                                  key={i}
-                                  type="button"
-                                  onClick={() => setLightboxImage({ title: `${String(p.title)} — Photo ${i + 1}`, url: img })}
-                                  className="relative group rounded-xl overflow-hidden border border-slate-300 dark:border-slate-700"
-                                >
-                                  <img src={img} alt={`Produit ${i + 1}`} className="w-20 h-20 object-cover" />
-                                  <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white">
-                                    <Eye className="w-4 h-4" />
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-
-                          <div className="flex flex-col sm:flex-row gap-2">
-                            <input
-                              type="text"
-                              value={salesNotes[pid] ?? String(p.admin_notes || '')}
-                              onChange={(e) => setSalesNotes((prev) => ({ ...prev, [pid]: e.target.value }))}
-                              placeholder="Motif / note modération..."
-                              className="flex-1 min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                            />
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                onClick={() => void handleReviewProduct(pid, 'VALIDE')}
-                                className="min-h-[38px] px-4 rounded-xl bg-emerald-600 text-white font-semibold"
-                              >
-                                Valider &amp; Publier
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleReviewProduct(pid, 'REFUSE')}
-                                className="min-h-[38px] px-4 rounded-xl bg-red-600 text-white font-semibold"
-                              >
-                                Refuser
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                <form
-                  onSubmit={handleCreateCategory}
-                  className="lg:col-span-5 bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 text-xs"
-                >
-                  <h3 className="font-display text-sm font-bold flex items-center gap-2">
-                    <Plus className="w-4 h-4 text-[#0057FF]" />
-                    Ajouter une catégorie de vente
-                  </h3>
-                  <input
-                    type="text"
-                    required
-                    value={newCatName}
-                    onChange={(e) => setNewCatName(e.target.value)}
-                    placeholder="Nom de catégorie (ex. Beauté & Cosmétiques)"
-                    className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
-                  />
-                  <input
-                    type="text"
-                    value={newCatDesc}
-                    onChange={(e) => setNewCatDesc(e.target.value)}
-                    placeholder="Description courte..."
-                    className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
-                  />
-                  <button type="submit" className="w-full min-h-[42px] rounded-xl bg-[#0057FF] text-white font-semibold">
-                    Créer la catégorie
-                  </button>
-                </form>
-
-                <div className="lg:col-span-7 bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 text-xs">
-                  <h3 className="font-display text-sm font-bold">
-                    Catégories actives ({salesData.categories.length})
-                  </h3>
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {salesData.categories.map((cat) => (
-                      <div key={String(cat.id)} className="py-2.5 flex items-center justify-between gap-2">
-                        <div>
-                          <p className="font-bold">{String(cat.name)}</p>
-                          <p className="text-slate-500">{String(cat.description || '')}</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteCategory(String(cat.id))}
-                          className="p-2 text-slate-400 hover:text-red-500"
-                          aria-label="Supprimer catégorie"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
         </main>
       </div>
-
-      {/* Lightbox pour inspecter factures, CNI et photos produits */}
-      {lightboxImage && (
-        <div
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/85 backdrop-blur-sm p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="max-w-2xl w-full bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-2xl">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-              <p className="font-display text-sm font-bold text-[#07142E] dark:text-white">
-                {lightboxImage.title}
-              </p>
-              <button
-                type="button"
-                onClick={() => setLightboxImage(null)}
-                aria-label="Fermer l'aperçu"
-                className="min-h-[34px] min-w-[34px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-4 bg-slate-950 flex items-center justify-center">
-              <img
-                src={lightboxImage.url}
-                alt={lightboxImage.title}
-                className="max-h-[75vh] w-auto object-contain rounded-xl"
-              />
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

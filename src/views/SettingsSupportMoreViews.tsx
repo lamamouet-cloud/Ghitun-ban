@@ -2,31 +2,23 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownToLine,
-  Banknote,
   BarChart3,
   Building2,
-  Camera,
   Check,
   Copy,
   Download,
   ExternalLink,
   FileText,
-  Fingerprint,
   Globe,
   HelpCircle,
   History,
   KeyRound,
-  Lock,
   LogOut,
-  Mail,
   MapPin,
-  MessageCircle,
   RefreshCw,
   Settings,
   Share2,
   Shield,
-  ShieldCheck,
-  ShoppingBag,
   Smartphone,
   Trash2,
   UserCheck,
@@ -41,9 +33,7 @@ import {
   notifyCoreChange,
   revokeUserDevice,
   revokeUserSession,
-  saveBiometricEnrollment,
   savePhoneAndPinSetup,
-  savePhotoLockEnrollment,
   submitReferralOrPromo,
 } from '../services/coreData';
 import { downloadMonthlyStatementPdf, downloadTransactionReceiptPdf } from '../services/pdfGenerator';
@@ -61,7 +51,6 @@ import type {
   WalletDoc,
 } from '../types/rahim';
 import { PinPadModal } from '../components/PinPadModal';
-import { PWAInstallButton } from '../components/PWAInstallButton';
 import {
   copyShareUrl,
   generateWebAccessLink,
@@ -71,9 +60,6 @@ import {
 /* ===================== MENU PLUS ===================== */
 export function MoreMenuView({ onNavigate }: { onNavigate: (s: AppSection) => void }) {
   const items: { id: AppSection; label: string; desc: string; icon: React.ReactNode }[] = [
-    { id: 'credit', label: 'Crédit (5 000 – 815 000 F)', desc: 'Demande de crédit avec facture & pièce', icon: <Banknote className="w-5 h-5" /> },
-    { id: 'sales', label: 'Vente & Produits', desc: 'Publier ou acheter par catégorie', icon: <ShoppingBag className="w-5 h-5" /> },
-    { id: 'insurance', label: 'Assurances', desc: 'Route, Maison, Risque naturel, Scolaire', icon: <ShieldCheck className="w-5 h-5" /> },
     { id: 'topup', label: 'Recharger / Retirer', desc: 'Orange Money, Wave & Retraits FCFA', icon: <ArrowDownToLine className="w-5 h-5" /> },
     { id: 'bank', label: 'Banque & IBAN', desc: 'IBAN officiel, RIB PDF & banques UEMOA', icon: <Building2 className="w-5 h-5" /> },
     { id: 'expenses', label: 'Dépenses & Plafonds', desc: 'Budgets, seuils & plafonds portefeuille', icon: <BarChart3 className="w-5 h-5" /> },
@@ -81,9 +67,9 @@ export function MoreMenuView({ onNavigate }: { onNavigate: (s: AppSection) => vo
     { id: 'airtime', label: 'Rechargement téléphonique', desc: 'Orange, MTN, Moov CI', icon: <Smartphone className="w-5 h-5" /> },
     { id: 'internet', label: 'Internet', desc: 'Pass 4G & Fibre', icon: <Wifi className="w-5 h-5" /> },
     { id: 'bills', label: 'Factures', desc: 'CIE, SODECI, Canal+', icon: <Zap className="w-5 h-5" /> },
-    { id: 'support', label: 'Assistance & Abus', desc: 'WhatsApp, e-mail, tickets & agents', icon: <HelpCircle className="w-5 h-5" /> },
-    { id: 'share', label: "Télécharger & Partager l'App", desc: "PWA installable & lien d'accès web", icon: <Share2 className="w-5 h-5" /> },
-    { id: 'settings', label: 'Paramètres', desc: 'KYC, Empreinte, Photo, PIN & Sessions', icon: <Settings className="w-5 h-5" /> },
+    { id: 'support', label: 'Assistance', desc: 'Tickets & agents proches', icon: <HelpCircle className="w-5 h-5" /> },
+    { id: 'share', label: "Partager l'App & Lien Web", desc: "Lien web d'accès & partage rapide", icon: <Share2 className="w-5 h-5" /> },
+    { id: 'settings', label: 'Paramètres', desc: 'KYC, Sécurité, PIN & Sessions', icon: <Settings className="w-5 h-5" /> },
   ];
 
   return (
@@ -396,45 +382,11 @@ export function SupportView({
 
   return (
     <div className="space-y-6">
-      {/* Direct Customer Service / Report Abuse Card */}
-      <div className="bg-[#07142E] text-white rounded-3xl p-6 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1.5">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-blue-300">
-            Service Client &amp; Signalement d’abus
-          </p>
-          <h1 className="font-display text-lg sm:text-xl font-extrabold">
-            Signaler un abus ou un problème directement
-          </h1>
-          <p className="text-xs text-slate-300">
-            WhatsApp officiel : <strong className="font-mono">+225 0712629007</strong> · E-mail :{' '}
-            <strong className="font-mono">serviceclientramone1T@gmail.com</strong>
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2.5 shrink-0">
-          <a
-            href="https://wa.me/2250712629007"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="min-h-[44px] px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap"
-          >
-            <MessageCircle className="w-4 h-4" />
-            WhatsApp : +225 0712629007
-          </a>
-          <a
-            href="mailto:serviceclientramone1T@gmail.com"
-            className="min-h-[44px] px-4 rounded-2xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap"
-          >
-            <Mail className="w-4 h-4 text-[#60A5FA]" />
-            serviceclientramone1T@gmail.com
-          </a>
-        </div>
-      </div>
-
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-6 bg-white dark:bg-[#0B1730] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 space-y-4">
-          <h2 className="font-display text-xl font-bold text-[#07142E] dark:text-white">
-            Tickets d’assistance
-          </h2>
+          <h1 className="font-display text-xl font-bold text-[#07142E] dark:text-white">
+            Service client & réclamations
+          </h1>
           {sent && <p className="text-xs text-emerald-600 font-semibold">Ticket transmis à notre équipe support.</p>}
           <form onSubmit={handleSubmit} className="space-y-3">
             <select
@@ -541,7 +493,6 @@ export function SettingsView({
   userSessions = [],
   loginLogs = [],
   onNavigate,
-  onOpenSecurityEnroll,
 }: {
   account: UserAccount;
   profile: UserPrivateProfile | null;
@@ -550,7 +501,6 @@ export function SettingsView({
   userSessions?: UserSessionDoc[];
   loginLogs?: UserLoginLogDoc[];
   onNavigate: (s: AppSection) => void;
-  onOpenSecurityEnroll?: (mode: 'enroll_biometric' | 'enroll_photo') => void;
 }) {
   const [firstName, setFirstName] = useState(profile?.firstName || '');
   const [lastName, setLastName] = useState(profile?.lastName || '');
@@ -563,6 +513,8 @@ export function SettingsView({
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [promoInput, setPromoInput] = useState('');
   const [promoMsg, setPromoMsg] = useState('');
+  const [deletionReason, setDeletionReason] = useState('');
+  const [deletionMsg, setDeletionMsg] = useState('');
   const [shareNonce, setShareNonce] = useState('');
   const [shareCopied, setShareCopied] = useState(false);
   const [shareFeedback, setShareFeedback] = useState('');
@@ -787,11 +739,6 @@ export function SettingsView({
                 <Share2 className="w-4 h-4" />
                 Partager l&apos;App
               </button>
-              <PWAInstallButton
-                referralCode={account.referralCode}
-                label="Télécharger (PWA)"
-                className="min-h-[40px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
-              />
               <a
                 href={webAccessLink}
                 target="_blank"
@@ -884,83 +831,10 @@ export function SettingsView({
               Modifier le code secret PIN
             </button>
 
-            {/* Fingerprint & Photo Unlock Controls */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-bold inline-flex items-center gap-1.5 text-[#07142E] dark:text-white">
-                    <Fingerprint className="w-4 h-4 text-[#0057FF]" />
-                    Empreinte digitale
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                      security?.biometricEnabled
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {security?.biometricEnabled ? 'Activée' : 'Inactive'}
-                  </span>
-                </div>
-                {security?.biometricEnabled ? (
-                  <button
-                    type="button"
-                    onClick={() => void saveBiometricEnrollment(false)}
-                    className="w-full min-h-[36px] rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    Désactiver empreinte
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onOpenSecurityEnroll?.('enroll_biometric')}
-                    className="w-full min-h-[36px] rounded-xl bg-[#0057FF] text-white text-xs font-semibold"
-                  >
-                    Activer empreinte
-                  </button>
-                )}
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-bold inline-flex items-center gap-1.5 text-[#07142E] dark:text-white">
-                    <Camera className="w-4 h-4 text-[#0057FF]" />
-                    Déverrouillage Photo
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                      security?.photoLockEnabled
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {security?.photoLockEnabled ? 'Activée' : 'Inactive'}
-                  </span>
-                </div>
-                {security?.photoLockEnabled ? (
-                  <button
-                    type="button"
-                    onClick={() => void savePhotoLockEnrollment(false)}
-                    className="w-full min-h-[36px] rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    Désactiver photo
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onOpenSecurityEnroll?.('enroll_photo')}
-                    className="w-full min-h-[36px] rounded-xl bg-[#0057FF] text-white text-xs font-semibold"
-                  >
-                    Configurer photo
-                  </button>
-                )}
-              </div>
-            </div>
-
             {/* Active Sessions */}
             <div className="space-y-2">
               <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Sessions actives ({userSessions.filter((s) => !s.revoked).length}) — Aucune déconnexion automatique
+                Sessions actives ({userSessions.filter((s) => !s.revoked).length})
               </p>
               {userSessions.filter((s) => !s.revoked).slice(0, 5).map((s) => (
                 <div key={s.id} className="flex items-center justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
@@ -1031,15 +905,40 @@ export function SettingsView({
               ))}
             </div>
 
-            {/* Lifetime Account Protection */}
-            <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 space-y-1.5">
-              <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300 inline-flex items-center gap-1.5">
-                <Lock className="w-4 h-4 shrink-0" />
-                Compte protégé à vie — Aucune suppression possible
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Suppression de compte (Conservation légale BCEAO)
               </p>
-              <p className="text-[11px] text-emerald-700 dark:text-emerald-400 leading-relaxed">
-                Votre compte et votre historique financier sont protégés à vie contre toute suppression. De plus, la déconnexion automatique est désactivée : seule une déconnexion manuelle ci-dessous ferme votre session.
-              </p>
+              {deletionMsg && <p className="text-xs text-emerald-600">{deletionMsg}</p>}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setDeletionMsg('');
+                  await apiFetch('/api/core/deletion-request', {
+                    method: 'POST',
+                    body: JSON.stringify({ reason: deletionReason }),
+                  });
+                  setDeletionReason('');
+                  setDeletionMsg('Demande enregistrée pour revue conformité.');
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  required
+                  minLength={5}
+                  value={deletionReason}
+                  onChange={(e) => setDeletionReason(e.target.value)}
+                  placeholder="Motif de clôture souhaitée..."
+                  className="flex-1 min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs"
+                />
+                <button
+                  type="submit"
+                  className="min-h-[38px] px-3 rounded-xl border border-red-300 text-red-600 text-xs font-semibold"
+                >
+                  Demander
+                </button>
+              </form>
             </div>
 
             <button
@@ -1048,7 +947,7 @@ export function SettingsView({
               className="w-full min-h-[44px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-2"
             >
               <LogOut className="w-4 h-4" />
-              Déconnexion manuelle sécurisée
+              Déconnexion sécurisée
             </button>
           </section>
         </div>

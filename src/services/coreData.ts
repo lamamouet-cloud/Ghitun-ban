@@ -2,17 +2,11 @@ import { apiFetch, getUserSessionToken, setUserSessionToken } from './api';
 import type {
   BeneficiaryDoc,
   BudgetDoc,
-  CreditOptionDoc,
-  CreditRequestDoc,
   DepositChannelsDoc,
   DepositOperator,
   DepositRequestDoc,
   DeviceDoc,
   EnvironmentMode,
-  InsuranceOptionDoc,
-  InsuranceRequestDoc,
-  MarketplaceCategoryDoc,
-  MarketplaceProductDoc,
   NotificationDoc,
   PaymentMethodDoc,
   PispiProfileDoc,
@@ -59,13 +53,6 @@ export interface CoreHydrationPayload {
   depositRequests: DepositRequestDoc[];
   withdrawalRequests: WithdrawalRequestDoc[];
   depositChannels: DepositChannelsDoc;
-  insuranceOptions: InsuranceOptionDoc[];
-  insuranceRequests: InsuranceRequestDoc[];
-  creditOptions: CreditOptionDoc[];
-  creditRequests: CreditRequestDoc[];
-  salesCategories: MarketplaceCategoryDoc[];
-  salesProducts: MarketplaceProductDoc[];
-  mySalesProducts: MarketplaceProductDoc[];
 }
 
 export interface PispiConnectorStatusPayload {
@@ -139,45 +126,15 @@ export function detectDeviceMetadata() {
   };
 }
 
-export interface AuthCodeChallengeResponse {
-  requiresCode: boolean;
-  challengeId: string;
-  codeLength: number;
-  verificationCode: string;
-  expiresAt: number;
-  userId: string;
-  rahimId?: string;
-  accountHint?: string;
-}
-
 export async function registerUserAccount(params: {
   email: string;
   password: string;
   firstName: string;
   lastName: string;
   city?: string;
-}): Promise<AuthCodeChallengeResponse> {
+}) {
   const dev = detectDeviceMetadata();
-  return apiFetch<AuthCodeChallengeResponse>('/api/core/auth/register', {
-    method: 'POST',
-    body: JSON.stringify({ ...params, ...dev }),
-  });
-}
-
-export async function loginUserAccount(params: {
-  email: string;
-  password: string;
-}): Promise<AuthCodeChallengeResponse> {
-  const dev = detectDeviceMetadata();
-  return apiFetch<AuthCodeChallengeResponse>('/api/core/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({ ...params, ...dev }),
-  });
-}
-
-export async function verifyUserAuthCode(params: { challengeId: string; code: string }) {
-  const dev = detectDeviceMetadata();
-  const res = await apiFetch<{ sessionToken: string; userId: string }>('/api/core/auth/code/verify', {
+  const res = await apiFetch<{ sessionToken: string; userId: string; rahimId: string }>('/api/core/auth/register', {
     method: 'POST',
     body: JSON.stringify({ ...params, ...dev }),
   });
@@ -185,38 +142,14 @@ export async function verifyUserAuthCode(params: { challengeId: string; code: st
   return res;
 }
 
-export async function resendUserAuthCode(challengeId: string) {
-  return apiFetch<{ challengeId: string; codeLength: number; verificationCode: string; expiresAt: number }>(
-    '/api/core/auth/code/resend',
-    {
-      method: 'POST',
-      body: JSON.stringify({ challengeId }),
-    }
-  );
-}
-
-export async function requestClientPasswordReset(identifier: string) {
-  return apiFetch<{
-    challengeId: string;
-    codeLength: number;
-    verificationCode: string;
-    expiresAt: number;
-    accountHint: string;
-  }>('/api/core/auth/forgot-password/request', {
+export async function loginUserAccount(params: { email: string; password: string }) {
+  const dev = detectDeviceMetadata();
+  const res = await apiFetch<{ sessionToken: string; userId: string }>('/api/core/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ identifier }),
+    body: JSON.stringify({ ...params, ...dev }),
   });
-}
-
-export async function confirmClientPasswordReset(params: {
-  challengeId: string;
-  code: string;
-  newPassword: string;
-}) {
-  return apiFetch<{ ok: boolean }>('/api/core/auth/forgot-password/reset', {
-    method: 'POST',
-    body: JSON.stringify(params),
-  });
+  setUserSessionToken(res.sessionToken);
+  return res;
 }
 
 export async function logoutUserAccount() {
@@ -589,79 +522,3 @@ export async function submitWithdrawalRequest(params: {
   notifyCoreChange();
   return res;
 }
-
-export async function saveBiometricEnrollment(enabled: boolean, credentialId = '') {
-  const res = await apiFetch<{ ok: boolean; biometricEnabled: boolean }>('/api/core/security/biometric', {
-    method: 'POST',
-    body: JSON.stringify({ enabled, credentialId }),
-  });
-  notifyCoreChange();
-  return res;
-}
-
-export async function savePhotoLockEnrollment(enabled: boolean, photoData = '') {
-  const res = await apiFetch<{ ok: boolean; photoLockEnabled: boolean }>('/api/core/security/photo-lock', {
-    method: 'POST',
-    body: JSON.stringify({ enabled, photoData }),
-  });
-  notifyCoreChange();
-  return res;
-}
-
-export async function applyForInsurance(params: {
-  optionId: string;
-  beneficiaryDetails: string;
-  assetDetails: string;
-  phone: string;
-}) {
-  const res = await apiFetch<{ id: string; reference: string; status: string }>('/api/core/insurance/apply', {
-    method: 'POST',
-    body: JSON.stringify(params),
-  });
-  notifyCoreChange();
-  return res;
-}
-
-export async function applyForCredit(params: {
-  optionId: string;
-  amount: number;
-  durationMonths: number;
-  invoiceNumber: string;
-  invoicePhotoData: string;
-  idNumber: string;
-  idPhotoData: string;
-  whatsappPhone: string;
-  personalPhone: string;
-  email: string;
-  purpose: string;
-}) {
-  const res = await apiFetch<{ id: string; reference: string; status: string }>('/api/core/credits/apply', {
-    method: 'POST',
-    body: JSON.stringify(params),
-  });
-  notifyCoreChange();
-  return res;
-}
-
-export async function publishMarketplaceProduct(params: {
-  categoryId: string;
-  title: string;
-  price: number;
-  description: string;
-  images: string[];
-  sellerPhone: string;
-  sellerWhatsapp: string;
-}) {
-  const res = await apiFetch<{ id: string; reference: string; status: string }>('/api/core/sales/products', {
-    method: 'POST',
-    body: JSON.stringify(params),
-  });
-  notifyCoreChange();
-  return res;
-}
-
-export async function deleteMyMarketplaceProduct(productId: string) {
-  await apiFetch(`/api/core/sales/products/${encodeURIComponent(productId)}`, { method: 'DELETE' });
-  notifyCoreChange();
-}
-

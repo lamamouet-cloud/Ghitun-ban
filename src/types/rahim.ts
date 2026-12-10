@@ -59,10 +59,6 @@ export interface UserPrivateSecurity {
   lockedUntil: number;
   phoneVerified: boolean;
   twoFactorEnabled: boolean;
-  biometricEnabled?: boolean;
-  biometricCredentialId?: string;
-  photoLockEnabled?: boolean;
-  photoLockData?: string;
   updatedAt?: unknown;
 }
 
@@ -369,83 +365,6 @@ export interface DepositChannelsDoc {
   waveLinkVerified: boolean;
 }
 
-export interface InsuranceOptionDoc {
-  id: string;
-  family: string;
-  subOption: string;
-  title: string;
-  description: string;
-  monthlyPremium: number;
-  coverageAmount: number;
-}
-
-export interface InsuranceRequestDoc {
-  id: string;
-  reference: string;
-  optionId: string;
-  family: string;
-  subOption: string;
-  title: string;
-  monthlyPremium: number;
-  beneficiaryDetails: string;
-  assetDetails: string;
-  phone: string;
-  status: 'EN_ATTENTE' | 'EN_EXAMEN' | 'VALIDE' | 'REFUSE' | string;
-  adminNotes: string;
-  createdAt: string;
-}
-
-export interface CreditOptionDoc {
-  id: string;
-  title: string;
-  minAmount: number;
-  maxAmount: number;
-  durationMonths: number;
-  interestRatePct: number;
-  description: string;
-}
-
-export interface CreditRequestDoc {
-  id: string;
-  reference: string;
-  optionId: string;
-  amount: number;
-  durationMonths: number;
-  invoiceNumber: string;
-  idNumber: string;
-  whatsappPhone: string;
-  personalPhone: string;
-  email: string;
-  purpose: string;
-  status: 'EN_ATTENTE' | 'EN_EXAMEN' | 'VALIDE' | 'REFUSE' | string;
-  adminNotes: string;
-  createdAt: string;
-}
-
-export interface MarketplaceCategoryDoc {
-  id: string;
-  name: string;
-  description: string;
-}
-
-export interface MarketplaceProductDoc {
-  id: string;
-  reference: string;
-  sellerUserId: string;
-  sellerName: string;
-  categoryId: string;
-  categoryName: string;
-  title: string;
-  price: number;
-  description: string;
-  images: string[];
-  sellerPhone: string;
-  sellerWhatsapp: string;
-  status: 'EN_ATTENTE' | 'VALIDE' | 'REFUSE' | string;
-  adminNotes: string;
-  createdAt: string;
-}
-
 export type AppSection =
   | 'home'
   | 'topup'
@@ -455,8 +374,6 @@ export type AppSection =
   | 'gifts'
   | 'cards'
   | 'insurance'
-  | 'credit'
-  | 'sales'
   | 'pispi'
   | 'more'
   | 'bank'

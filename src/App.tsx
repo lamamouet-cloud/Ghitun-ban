@@ -1,23 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowLeftRight,
-  Banknote,
   BarChart3,
   CreditCard,
   Gift,
   Grid2x2,
   Home,
   Landmark,
-  Lock,
   Moon,
   PiggyBank,
   ReceiptText,
   Settings,
   Share2,
-  Shield,
   ShieldCheck,
-  ShoppingBag,
   Sun,
 } from 'lucide-react';
 import {
@@ -36,7 +32,6 @@ import { AuthOnboarding } from './components/AuthOnboarding';
 import { ReceiptModal } from './components/ReceiptModal';
 import { QrScannerModal } from './components/QrScannerModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { SecurityUnlockModal } from './components/SecurityUnlockModal';
 import { HomeView } from './views/HomeView';
 import { TopupWithdrawView } from './views/TopupWithdrawView';
 import { TransferView } from './views/TransferView';
@@ -44,10 +39,7 @@ import { PaymentsView } from './views/PaymentsView';
 import { CardsView, PispiView, VaultView } from './views/VaultCardsPispiViews';
 import { BankView, ExpensesView, GiftsView, InsuranceView } from './views/LifestyleAndAnalyticsViews';
 import { HistoryView, MoreMenuView, SettingsView, SupportView } from './views/SettingsSupportMoreViews';
-import { CreditView } from './views/CreditView';
-import { MarketplaceSalesView } from './views/MarketplaceSalesView';
 import { WebAccessView } from './views/WebAccessView';
-import { PublicDiscoverView } from './views/PublicDiscoverView';
 import { ShareAppModal } from './components/ShareAppModal';
 import { AdminPortal } from './views/AdminPortal';
 
@@ -63,12 +55,6 @@ function RahimMoneyApp() {
   const [hydrating, setHydrating] = useState(false);
   const [snapshot, setSnapshot] = useState<CoreHydrationPayload | null>(null);
   const [adminPortalMode, setAdminPortalMode] = useState(false);
-  const [publicDiscoverMode, setPublicDiscoverMode] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    const p = window.location.pathname.toLowerCase();
-    const qs = new URLSearchParams(window.location.search);
-    return p === '/decouvrir' || p === '/vitrine' || qs.get('page') === 'decouvrir';
-  });
 
   const [section, setSection] = useState<AppSection>(() => {
     if (typeof window !== 'undefined') {
@@ -94,9 +80,6 @@ function RahimMoneyApp() {
     amount?: number;
   } | null>(null);
   const [scannedPispiAlias, setScannedPispiAlias] = useState<string | null>(null);
-  const [appLocked, setAppLocked] = useState(false);
-  const [securityEnrollMode, setSecurityEnrollMode] = useState<'enroll_biometric' | 'enroll_photo' | null>(null);
-  const initialLockCheckedRef = useRef(false);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -114,14 +97,6 @@ function RahimMoneyApp() {
     try {
       const data = await fetchCoreSnapshot();
       setSnapshot(data);
-      if (
-        data &&
-        !initialLockCheckedRef.current &&
-        (data.security.biometricEnabled || data.security.photoLockEnabled)
-      ) {
-        initialLockCheckedRef.current = true;
-        setAppLocked(true);
-      }
     } finally {
       setAuthReady(true);
       setHydrating(false);
@@ -144,21 +119,6 @@ function RahimMoneyApp() {
         onExitAdmin={() => {
           setAdminPortalMode(false);
           void refreshCoreState();
-        }}
-      />
-    );
-  }
-
-  if (publicDiscoverMode) {
-    return (
-      <PublicDiscoverView
-        darkMode={darkMode}
-        onToggleDark={() => setDarkMode((d) => !d)}
-        onEnterApp={() => {
-          setPublicDiscoverMode(false);
-          if (typeof window !== 'undefined') {
-            window.history.replaceState({}, '', '/?access=web');
-          }
         }}
       />
     );
@@ -217,13 +177,6 @@ function RahimMoneyApp() {
     depositRequests,
     withdrawalRequests,
     depositChannels,
-    insuranceOptions,
-    insuranceRequests,
-    creditOptions,
-    creditRequests,
-    salesCategories,
-    salesProducts,
-    mySalesProducts,
   } = snapshot;
 
   const sidebarLinks: { id: AppSection; label: string; icon: React.ReactNode }[] = [
@@ -231,16 +184,13 @@ function RahimMoneyApp() {
     { id: 'topup', label: 'Recharger / Retirer', icon: <ArrowDownToLine className="w-4 h-4" /> },
     { id: 'transfer', label: 'Transfert', icon: <ArrowLeftRight className="w-4 h-4" /> },
     { id: 'payments', label: 'Paiements', icon: <ReceiptText className="w-4 h-4" /> },
-    { id: 'credit', label: 'Crédit', icon: <Banknote className="w-4 h-4" /> },
-    { id: 'sales', label: 'Vente & Produits', icon: <ShoppingBag className="w-4 h-4" /> },
-    { id: 'insurance', label: 'Assurances', icon: <Shield className="w-4 h-4" /> },
     { id: 'vault', label: 'Coffre', icon: <PiggyBank className="w-4 h-4" /> },
     { id: 'cards', label: 'Carte', icon: <CreditCard className="w-4 h-4" /> },
     { id: 'pispi', label: 'PI-SPI', icon: <Landmark className="w-4 h-4" /> },
     { id: 'gifts', label: 'Cadeaux', icon: <Gift className="w-4 h-4" /> },
     { id: 'expenses', label: 'Dépenses', icon: <BarChart3 className="w-4 h-4" /> },
     { id: 'more', label: 'Plus de services', icon: <Grid2x2 className="w-4 h-4" /> },
-    { id: 'share', label: "Télécharger & Partager", icon: <Share2 className="w-4 h-4" /> },
+    { id: 'share', label: "Partager l'App", icon: <Share2 className="w-4 h-4" /> },
     { id: 'settings', label: 'Paramètres', icon: <Settings className="w-4 h-4" /> },
   ];
 
@@ -341,21 +291,10 @@ function RahimMoneyApp() {
           </div>
 
           <div className="flex items-center gap-2">
-            {(security.biometricEnabled || security.photoLockEnabled) && (
-              <button
-                type="button"
-                onClick={() => setAppLocked(true)}
-                title="Verrouiller l'application"
-                className="min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Lock className="w-3.5 h-3.5 text-[#0057FF]" />
-                <span className="hidden sm:inline">Verrouiller</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setShareModalOpen(true)}
-              className="min-h-[38px] px-3.5 rounded-xl bg-[#0057FF] hover:bg-[#0046D5] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap"
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#0057FF] hover:bg-[#0046D5] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>Partager l&apos;App</span>
@@ -503,27 +442,11 @@ function RahimMoneyApp() {
               {section === 'insurance' && (
                 <InsuranceView
                   account={account}
-                  insuranceOptions={insuranceOptions}
-                  insuranceRequests={insuranceRequests}
-                  defaultPhone={profile.phone || ''}
+                  security={security}
+                  wallet={wallet}
+                  environment={environment}
                   transactions={transactions}
                   onSuccessReceipt={setActiveReceipt}
-                />
-              )}
-              {section === 'credit' && (
-                <CreditView
-                  account={account}
-                  profile={profile}
-                  creditOptions={creditOptions}
-                  creditRequests={creditRequests}
-                />
-              )}
-              {section === 'sales' && (
-                <MarketplaceSalesView
-                  profile={profile}
-                  categories={salesCategories}
-                  products={salesProducts}
-                  myProducts={mySalesProducts}
                 />
               )}
               {section === 'bank' && (
@@ -571,7 +494,6 @@ function RahimMoneyApp() {
                   userSessions={userSessions}
                   loginLogs={loginLogs}
                   onNavigate={setSection}
-                  onOpenSecurityEnroll={(mode) => setSecurityEnrollMode(mode)}
                 />
               )}
             </>
@@ -618,18 +540,6 @@ function RahimMoneyApp() {
         open={shareModalOpen}
         onClose={() => setShareModalOpen(false)}
         referralCode={account.referralCode}
-      />
-      <SecurityUnlockModal
-        open={appLocked || securityEnrollMode !== null}
-        mode={securityEnrollMode || 'unlock'}
-        uid={account.uid}
-        displayName={account.displayName}
-        security={security}
-        onUnlocked={() => {
-          setAppLocked(false);
-          setSecurityEnrollMode(null);
-        }}
-        onClose={() => setSecurityEnrollMode(null)}
       />
     </div>
   );

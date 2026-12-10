@@ -44,89 +44,6 @@ function makePispiId(rahimId: string): string {
   return `PSPI-CI-${suffix}`;
 }
 
-function generateRandomDigitsCode(): { code: string; length: number } {
-  const length = crypto.randomInt(6, 9); // 6, 7 or 8 digits
-  let digits = '';
-  for (let i = 0; i < length; i++) {
-    digits += String(crypto.randomInt(0, 10));
-  }
-  return { code: digits, length };
-}
-
-function validateSafeImageDataUrl(dataUrl: string, maxLen = 2900000): boolean {
-  if (!dataUrl || dataUrl.length > maxLen) return false;
-  return /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(dataUrl);
-}
-
-async function issueAuthVerificationCode(params: {
-  userId: string;
-  identifier: string;
-  purpose: 'auth' | 'password_reset';
-}): Promise<{ challengeId: string; code: string; codeLength: number; expiresAt: number }> {
-  const { code, length } = generateRandomDigitsCode();
-  const challengeId = `avc_${crypto.randomBytes(8).toString('hex')}`;
-  const expiresAt = Date.now() + 15 * 60 * 1000;
-  const now = new Date().toISOString();
-  const codeHash = hashSecretScrypt(`${challengeId}:${code}`);
-
-  await dbQuery(
-    `INSERT INTO auth_verification_codes (id, user_id, identifier, purpose, code_hash, code_length, attempts, expires_at, consumed, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, 0, $7, 0, $8)`,
-    [challengeId, params.userId, params.identifier, params.purpose, codeHash, length, expiresAt, now]
-  );
-
-  return { challengeId, code, codeLength: length, expiresAt };
-}
-
-async function verifyAuthVerificationCode(params: {
-  challengeId: string;
-  code: string;
-  purpose: 'auth' | 'password_reset';
-}): Promise<{ ok: true; userId: string; identifier: string } | { ok: false; status: number; error: string }> {
-  const challengeId = params.challengeId.trim();
-  const code = params.code.trim();
-  if (!challengeId || !/^\d{6,8}$/.test(code)) {
-    return { ok: false, status: 400, error: 'Code d’authentification à 6–8 chiffres requis.' };
-  }
-
-  const rowRes = await dbQuery<{
-    id: string;
-    user_id: string;
-    identifier: string;
-    purpose: string;
-    code_hash: string;
-    attempts: number;
-    expires_at: number;
-    consumed: number;
-  }>(`SELECT * FROM auth_verification_codes WHERE id = $1 LIMIT 1`, [challengeId]);
-
-  if (rowRes.rows.length === 0) {
-    return { ok: false, status: 400, error: 'Session de vérification introuvable.' };
-  }
-  const row = rowRes.rows[0];
-  if (row.purpose !== params.purpose) {
-    return { ok: false, status: 400, error: 'Type de code invalide.' };
-  }
-  if (Number(row.consumed) === 1) {
-    return { ok: false, status: 400, error: 'Ce code a déjà été utilisé.' };
-  }
-  if (Date.now() > Number(row.expires_at)) {
-    return { ok: false, status: 400, error: 'Code expiré. Demandez un nouveau code.' };
-  }
-  if (Number(row.attempts) >= 5) {
-    return { ok: false, status: 429, error: 'Trop de tentatives. Demandez un nouveau code.' };
-  }
-
-  const nextAttempts = Number(row.attempts) + 1;
-  if (!verifySecretScrypt(`${challengeId}:${code}`, row.code_hash)) {
-    await dbQuery(`UPDATE auth_verification_codes SET attempts = $1 WHERE id = $2`, [nextAttempts, challengeId]);
-    return { ok: false, status: 400, error: `Code incorrect (${nextAttempts}/5 tentatives).` };
-  }
-
-  await dbQuery(`UPDATE auth_verification_codes SET consumed = 1, attempts = $1 WHERE id = $2`, [nextAttempts, challengeId]);
-  return { ok: true, userId: String(row.user_id), identifier: String(row.identifier) };
-}
-
 export function createCoreRouter() {
   const router = express.Router();
 
@@ -184,8 +101,8 @@ export function createCoreRouter() {
         );
 
         await tx.query(
-          `INSERT INTO user_auth (user_id, email, password_hash, pin_hash, pin_length, failed_pin_attempts, locked_until, phone_verified, two_factor_enabled, biometric_enabled, biometric_credential_id, photo_lock_enabled, photo_lock_data, referral_code, created_at, updated_at)
-           VALUES ($1, $2, $3, '', 0, 0, 0, 0, 1, 0, '', 0, '', $4, $5, $5)`,
+          `INSERT INTO user_auth (user_id, email, password_hash, pin_hash, pin_length, failed_pin_attempts, locked_until, phone_verified, two_factor_enabled, referral_code, created_at, updated_at)
+           VALUES ($1, $2, $3, '', 0, 0, 0, 0, 1, $4, $5, $5)`,
           [userId, email, passwordHash, referralCode, now]
         );
 
@@ -219,35 +136,29 @@ export function createCoreRouter() {
           [
             `ntf_${crypto.randomBytes(6).toString('hex')}`,
             userId,
-            'Bienvenue sur RAHIM MONEY v7.3',
-            'Votre compte est protégé à vie contre toute suppression. Finalisez votre vérification et votre code PIN.',
+            'Bienvenue sur RAHIM MONEY',
+            'Finalisez votre vérification téléphone (+225) et votre code PIN pour activer vos opérations.',
             now,
           ]
         );
       });
 
-      const challenge = await issueAuthVerificationCode({ userId, identifier: email, purpose: 'auth' });
-      res.json({
-        requiresCode: true,
-        challengeId: challenge.challengeId,
-        codeLength: challenge.codeLength,
-        verificationCode: challenge.code,
-        expiresAt: challenge.expiresAt,
-        userId,
-        rahimId,
-        accountHint: email,
-      });
+      const sessionToken = await createUserSession(userId, ip, String(req.headers['user-agent'] || ''));
+      setUserSessionCookie(req, res, sessionToken);
+      res.json({ sessionToken, userId, rahimId });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Erreur création compte.' });
     }
   });
 
-  // 2. Login with email + password -> issues 6-8 digit system validation code
+  // 2. Login with email + password (scrypt) + login log & suspicious alert
   router.post('/auth/login', async (req, res) => {
     try {
       const email = String(req.body?.email || '').trim().toLowerCase();
       const password = String(req.body?.password || '');
       const deviceName = String(req.body?.deviceName || 'Web').slice(0, 80);
+      const platform = String(req.body?.platform || 'Web').slice(0, 40);
+      const browser = String(req.body?.browser || 'Navigateur').slice(0, 60);
       const ip = getClientIp(req);
       const now = new Date().toISOString();
 
@@ -285,41 +196,6 @@ export function createCoreRouter() {
       }
 
       const userId = authRes.rows[0].user_id;
-      const challenge = await issueAuthVerificationCode({ userId, identifier: email, purpose: 'auth' });
-      res.json({
-        requiresCode: true,
-        challengeId: challenge.challengeId,
-        codeLength: challenge.codeLength,
-        verificationCode: challenge.code,
-        expiresAt: challenge.expiresAt,
-        userId,
-        accountHint: email,
-      });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Erreur connexion.' });
-    }
-  });
-
-  // 2b. Verify 6-8 digit login/registration code & create persistent session
-  router.post('/auth/code/verify', async (req, res) => {
-    try {
-      const challengeId = String(req.body?.challengeId || '');
-      const code = String(req.body?.code || '');
-      const deviceName = String(req.body?.deviceName || 'Web').slice(0, 80);
-      const platform = String(req.body?.platform || 'Web').slice(0, 40);
-      const browser = String(req.body?.browser || 'Navigateur').slice(0, 60);
-
-      const check = await verifyAuthVerificationCode({ challengeId, code, purpose: 'auth' });
-      if (check.ok === false) {
-        res.status(check.status).json({ error: check.error });
-        return;
-      }
-
-      const userId = check.userId;
-      const email = check.identifier;
-      const ip = getClientIp(req);
-      const now = new Date().toISOString();
-
       const prevLogs = await dbQuery<{ ip_address: string; device_name: string }>(
         `SELECT ip_address, device_name FROM user_login_logs WHERE user_id = $1 AND success = 1 ORDER BY created_at DESC LIMIT 5`,
         [userId]
@@ -361,7 +237,7 @@ export function createCoreRouter() {
           [
             `ntf_${crypto.randomBytes(6).toString('hex')}`,
             userId,
-            `Connexion validée par code sur ${deviceName} (${ip}).`,
+            `Connexion réussie sur ${deviceName} (${ip}). Si ce n'est pas vous, révoquez la session dans Paramètres.`,
             now,
           ]
         );
@@ -371,128 +247,7 @@ export function createCoreRouter() {
       setUserSessionCookie(req, res, sessionToken);
       res.json({ sessionToken, userId });
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Erreur validation code.' });
-    }
-  });
-
-  // 2c. Resend fresh 6-8 digit auth code
-  router.post('/auth/code/resend', async (req, res) => {
-    try {
-      const challengeId = String(req.body?.challengeId || '').trim();
-      const prev = await dbQuery<{ user_id: string; identifier: string; purpose: string }>(
-        `SELECT user_id, identifier, purpose FROM auth_verification_codes WHERE id = $1 LIMIT 1`,
-        [challengeId]
-      );
-      if (prev.rows.length === 0) {
-        res.status(404).json({ error: 'Challenge introuvable.' });
-        return;
-      }
-      const p = prev.rows[0];
-      const next = await issueAuthVerificationCode({
-        userId: String(p.user_id),
-        identifier: String(p.identifier),
-        purpose: p.purpose === 'password_reset' ? 'password_reset' : 'auth',
-      });
-      res.json({
-        challengeId: next.challengeId,
-        codeLength: next.codeLength,
-        verificationCode: next.code,
-        expiresAt: next.expiresAt,
-      });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Erreur renvoi du code.' });
-    }
-  });
-
-  // 2d. Forgot Password - Request 6-8 digit reset code by email or phone
-  router.post('/auth/forgot-password/request', async (req, res) => {
-    try {
-      const rawIdentifier = String(req.body?.identifier || '').trim();
-      if (!rawIdentifier) {
-        res.status(400).json({ error: 'Indiquez votre adresse e-mail ou numéro de téléphone.' });
-        return;
-      }
-
-      let foundUserId = '';
-      let foundEmail = '';
-      if (rawIdentifier.includes('@')) {
-        const resAuth = await dbQuery<{ user_id: string; email: string }>(
-          `SELECT user_id, email FROM user_auth WHERE email = $1 LIMIT 1`,
-          [rawIdentifier.toLowerCase()]
-        );
-        if (resAuth.rows.length > 0) {
-          foundUserId = String(resAuth.rows[0].user_id);
-          foundEmail = String(resAuth.rows[0].email);
-        }
-      } else {
-        const digits = rawIdentifier.replace(/\D/g, '').slice(-10);
-        const resUsers = await dbQuery<{ id: string; email: string; phone: string }>(
-          `SELECT id, email, phone FROM users WHERE phone <> '' LIMIT 200`
-        );
-        const matched = resUsers.rows.find((u) => String(u.phone).replace(/\D/g, '').endsWith(digits) && digits.length >= 8);
-        if (matched) {
-          foundUserId = String(matched.id);
-          foundEmail = String(matched.email);
-        }
-      }
-
-      if (!foundUserId) {
-        res.status(404).json({ error: 'Aucun compte client correspondant trouvé.' });
-        return;
-      }
-
-      const challenge = await issueAuthVerificationCode({
-        userId: foundUserId,
-        identifier: foundEmail || rawIdentifier,
-        purpose: 'password_reset',
-      });
-
-      res.json({
-        challengeId: challenge.challengeId,
-        codeLength: challenge.codeLength,
-        verificationCode: challenge.code,
-        expiresAt: challenge.expiresAt,
-        accountHint: foundEmail,
-      });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Erreur demande réinitialisation.' });
-    }
-  });
-
-  // 2e. Forgot Password - Verify code & update password
-  router.post('/auth/forgot-password/reset', async (req, res) => {
-    try {
-      const challengeId = String(req.body?.challengeId || '');
-      const code = String(req.body?.code || '');
-      const newPassword = String(req.body?.newPassword || '');
-
-      if (newPassword.length < 8) {
-        res.status(400).json({ error: 'Le nouveau mot de passe doit contenir au moins 8 caractères.' });
-        return;
-      }
-
-      const check = await verifyAuthVerificationCode({ challengeId, code, purpose: 'password_reset' });
-      if (check.ok === false) {
-        res.status(check.status).json({ error: check.error });
-        return;
-      }
-
-      const now = new Date().toISOString();
-      const newHash = hashSecretScrypt(newPassword);
-      await dbQuery(`UPDATE user_auth SET password_hash = $1, updated_at = $2 WHERE user_id = $3`, [
-        newHash,
-        now,
-        check.userId,
-      ]);
-      await dbQuery(
-        `INSERT INTO notifications (id, user_id, title, body, category, is_read, created_at)
-         VALUES ($1, $2, 'Mot de passe réinitialisé', 'Votre mot de passe RAHIM MONEY a été modifié avec succès.', 'security', 0, $3)`,
-        [`ntf_${crypto.randomBytes(6).toString('hex')}`, check.userId, now]
-      );
-
-      res.json({ ok: true });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Erreur réinitialisation mot de passe.' });
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Erreur connexion.' });
     }
   });
 
@@ -528,13 +283,6 @@ export function createCoreRouter() {
       depositsRes,
       withdrawalsRes,
       sysCfgRes,
-      insOptRes,
-      insReqRes,
-      credOptRes,
-      credReqRes,
-      salesCatRes,
-      salesPubRes,
-      salesMyRes,
     ] = await Promise.all([
       dbQuery(`SELECT * FROM users WHERE id = $1 LIMIT 1`, [uid]),
       dbQuery(`SELECT * FROM user_auth WHERE user_id = $1 LIMIT 1`, [uid]),
@@ -557,13 +305,6 @@ export function createCoreRouter() {
       dbQuery(`SELECT id, reference, operator, amount, currency, target_account, provider_tx_ref, proof_filename, status, verification_notes, credited_tx_id, credited_at, created_at, updated_at FROM deposit_requests WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`, [uid]),
       dbQuery(`SELECT id, reference, operator, destination_phone, amount, fee, net_amount, status, payout_reference, review_notes, paid_at, created_at, updated_at FROM withdrawal_requests WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`, [uid]),
       dbQuery(`SELECT orange_money_receiver, wave_payment_url, wave_link_verified FROM system_configs WHERE id = 'active' LIMIT 1`),
-      dbQuery(`SELECT * FROM insurance_options WHERE is_active = 1 ORDER BY family ASC, created_at ASC`),
-      dbQuery(`SELECT * FROM insurance_requests WHERE user_id = $1 ORDER BY created_at DESC LIMIT 40`, [uid]),
-      dbQuery(`SELECT * FROM credit_options WHERE is_active = 1 ORDER BY min_amount ASC, created_at ASC`),
-      dbQuery(`SELECT id, reference, option_id, amount, duration_months, invoice_number, id_number, whatsapp_phone, personal_phone, email, purpose, status, admin_notes, created_at, updated_at FROM credit_requests WHERE user_id = $1 ORDER BY created_at DESC LIMIT 30`, [uid]),
-      dbQuery(`SELECT * FROM marketplace_categories WHERE is_active = 1 ORDER BY name ASC`),
-      dbQuery(`SELECT * FROM marketplace_products WHERE status = 'VALIDE' ORDER BY created_at DESC LIMIT 80`),
-      dbQuery(`SELECT * FROM marketplace_products WHERE seller_user_id = $1 ORDER BY created_at DESC LIMIT 40`, [uid]),
     ]);
 
     const u = uRes.rows[0];
@@ -656,10 +397,6 @@ export function createCoreRouter() {
         lockedUntil: Number(authRow.locked_until || 0),
         phoneVerified: Number(authRow.phone_verified) === 1,
         twoFactorEnabled: Number(authRow.two_factor_enabled) === 1,
-        biometricEnabled: Number(authRow.biometric_enabled || 0) === 1,
-        biometricCredentialId: String(authRow.biometric_credential_id || ''),
-        photoLockEnabled: Number(authRow.photo_lock_enabled || 0) === 1,
-        photoLockData: String(authRow.photo_lock_data || ''),
       },
       wallet: {
         uid: String(u.id),
@@ -893,110 +630,6 @@ export function createCoreRouter() {
         wavePaymentUrl: waveUrl,
         waveLinkVerified,
       },
-      insuranceOptions: insOptRes.rows.map((o) => ({
-        id: String(o.id),
-        family: String(o.family),
-        subOption: String(o.sub_option),
-        title: String(o.title),
-        description: String(o.description),
-        monthlyPremium: Number(o.monthly_premium || 0),
-        coverageAmount: Number(o.coverage_amount || 0),
-      })),
-      insuranceRequests: insReqRes.rows.map((r) => ({
-        id: String(r.id),
-        reference: String(r.reference),
-        optionId: String(r.option_id),
-        family: String(r.family),
-        subOption: String(r.sub_option),
-        title: String(r.title),
-        monthlyPremium: Number(r.monthly_premium || 0),
-        beneficiaryDetails: String(r.beneficiary_details || ''),
-        assetDetails: String(r.asset_details || ''),
-        phone: String(r.phone || ''),
-        status: String(r.status),
-        adminNotes: String(r.admin_notes || ''),
-        createdAt: String(r.created_at),
-      })),
-      creditOptions: credOptRes.rows.map((c) => ({
-        id: String(c.id),
-        title: String(c.title),
-        minAmount: Number(c.min_amount || 5000),
-        maxAmount: Number(c.max_amount || 815000),
-        durationMonths: Number(c.duration_months || 6),
-        interestRatePct: Number(c.interest_rate_pct || 5),
-        description: String(c.description || ''),
-      })),
-      creditRequests: credReqRes.rows.map((r) => ({
-        id: String(r.id),
-        reference: String(r.reference),
-        optionId: String(r.option_id || ''),
-        amount: Number(r.amount || 0),
-        durationMonths: Number(r.duration_months || 6),
-        invoiceNumber: String(r.invoice_number),
-        idNumber: String(r.id_number),
-        whatsappPhone: String(r.whatsapp_phone),
-        personalPhone: String(r.personal_phone),
-        email: String(r.email),
-        purpose: String(r.purpose || ''),
-        status: String(r.status),
-        adminNotes: String(r.admin_notes || ''),
-        createdAt: String(r.created_at),
-      })),
-      salesCategories: salesCatRes.rows.map((c) => ({
-        id: String(c.id),
-        name: String(c.name),
-        description: String(c.description || ''),
-      })),
-      salesProducts: salesPubRes.rows.map((p) => {
-        let images: string[] = [];
-        try {
-          images = JSON.parse(String(p.images_json || '[]'));
-        } catch {
-          images = [];
-        }
-        return {
-          id: String(p.id),
-          reference: String(p.reference),
-          sellerUserId: String(p.seller_user_id),
-          sellerName: String(p.seller_name),
-          categoryId: String(p.category_id),
-          categoryName: String(p.category_name),
-          title: String(p.title),
-          price: Number(p.price || 0),
-          description: String(p.description),
-          images: Array.isArray(images) ? images : [],
-          sellerPhone: String(p.seller_phone),
-          sellerWhatsapp: String(p.seller_whatsapp),
-          status: String(p.status),
-          adminNotes: String(p.admin_notes || ''),
-          createdAt: String(p.created_at),
-        };
-      }),
-      mySalesProducts: salesMyRes.rows.map((p) => {
-        let images: string[] = [];
-        try {
-          images = JSON.parse(String(p.images_json || '[]'));
-        } catch {
-          images = [];
-        }
-        return {
-          id: String(p.id),
-          reference: String(p.reference),
-          sellerUserId: String(p.seller_user_id),
-          sellerName: String(p.seller_name),
-          categoryId: String(p.category_id),
-          categoryName: String(p.category_name),
-          title: String(p.title),
-          price: Number(p.price || 0),
-          description: String(p.description),
-          images: Array.isArray(images) ? images : [],
-          sellerPhone: String(p.seller_phone),
-          sellerWhatsapp: String(p.seller_whatsapp),
-          status: String(p.status),
-          adminNotes: String(p.admin_notes || ''),
-          createdAt: String(p.created_at),
-        };
-      }),
     });
   });
 
@@ -1859,7 +1492,11 @@ export function createCoreRouter() {
         );
         if (wRes.rows.length === 0) throw new Error('Portefeuille introuvable.');
 
-        if (environment === 'sandbox') {
+        const hasCardIssuer = Boolean(process.env.CARD_ISSUER_KEY);
+        if (environment === 'production' && !hasCardIssuer) {
+          txStatus = 'awaiting_provider';
+          providerStatus = 'En attente d’activation de l’émetteur carte agréé (CARD_ISSUER_KEY non configuré)';
+        } else if (environment === 'sandbox') {
           if (Number(wRes.rows[0].sandbox_balance) < amount) {
             throw new Error('Solde portefeuille Bac à Sable insuffisant.');
           }
@@ -1876,7 +1513,7 @@ export function createCoreRouter() {
             throw new Error('Solde portefeuille disponible insuffisant.');
           }
           txStatus = 'completed';
-          providerStatus = 'Recharge carte confirmée';
+          providerStatus = 'Recharge carte confirmée par l’émetteur partenaire';
           await tx.query(
             `UPDATE wallets SET available_balance = available_balance - $1, updated_at = $2 WHERE user_id = $3`,
             [amount, now, uid]
@@ -2168,277 +1805,21 @@ export function createCoreRouter() {
     res.json({ id, status: 'OPEN' });
   });
 
-  router.post('/deletion-request', requireUserSession, async (_req: AuthRequest, res) => {
-    res.status(403).json({
-      error: 'Sécurité RAHIM MONEY : votre compte utilisateur est protégé à vie contre toute suppression.',
-    });
-  });
-
-  // Biometric & Photo Unlock enrollment
-  router.post('/security/biometric', requireUserSession, async (req: AuthRequest, res) => {
+  router.post('/deletion-request', requireUserSession, async (req: AuthRequest, res) => {
     const uid = req.user!.uid;
-    const enabled = Boolean(req.body?.enabled);
-    const credentialId = String(req.body?.credentialId || '').trim().slice(0, 256);
-    const now = new Date().toISOString();
-
-    if (enabled && !credentialId) {
-      res.status(400).json({ error: 'Identifiant biométrique manquant.' });
+    const reason = String(req.body?.reason || '').trim();
+    if (reason.length < 5) {
+      res.status(400).json({ error: 'Veuillez indiquer un motif (5 caractères min).' });
       return;
     }
-
-    await dbQuery(
-      `UPDATE user_auth SET biometric_enabled = $1, biometric_credential_id = $2, updated_at = $3 WHERE user_id = $4`,
-      [enabled ? 1 : 0, enabled ? credentialId : '', now, uid]
-    );
-    res.json({ ok: true, biometricEnabled: enabled });
-  });
-
-  router.post('/security/photo-lock', requireUserSession, async (req: AuthRequest, res) => {
-    const uid = req.user!.uid;
-    const enabled = Boolean(req.body?.enabled);
-    const photoData = typeof req.body?.photoData === 'string' ? req.body.photoData.trim() : '';
+    const id = `del_${crypto.randomBytes(6).toString('hex')}`;
     const now = new Date().toISOString();
-
-    if (enabled && !validateSafeImageDataUrl(photoData, 2600000)) {
-      res.status(400).json({ error: 'Photo de sécurité invalide (PNG/JPEG/WebP, 2 Mo max).' });
-      return;
-    }
-
     await dbQuery(
-      `UPDATE user_auth SET photo_lock_enabled = $1, photo_lock_data = $2, updated_at = $3 WHERE user_id = $4`,
-      [enabled ? 1 : 0, enabled ? photoData : '', now, uid]
+      `INSERT INTO deletion_requests (id, user_id, reason, status, ledger_retained, created_at)
+       VALUES ($1, $2, $3, 'PENDING', 1, $4)`,
+      [id, uid, reason, now]
     );
-    res.json({ ok: true, photoLockEnabled: enabled });
-  });
-
-  // 18. Insurance Catalog & Subscription Application (Manual Admin Validation)
-  router.get('/insurance/catalog', requireUserSession, async (_req, res) => {
-    const rows = await dbQuery(`SELECT * FROM insurance_options WHERE is_active = 1 ORDER BY family ASC, created_at ASC`);
-    res.json({ options: rows.rows });
-  });
-
-  router.post('/insurance/apply', requireUserSession, async (req: AuthRequest, res) => {
-    try {
-      const uid = req.user!.uid;
-      const optionId = String(req.body?.optionId || '').trim();
-      const beneficiaryDetails = String(req.body?.beneficiaryDetails || '').trim().slice(0, 300);
-      const assetDetails = String(req.body?.assetDetails || '').trim().slice(0, 300);
-      const phone = String(req.body?.phone || '').trim().slice(0, 40);
-
-      const optRes = await dbQuery<{
-        id: string;
-        family: string;
-        sub_option: string;
-        title: string;
-        monthly_premium: number;
-      }>(`SELECT id, family, sub_option, title, monthly_premium FROM insurance_options WHERE id = $1 AND is_active = 1 LIMIT 1`, [optionId]);
-
-      if (optRes.rows.length === 0) {
-        res.status(404).json({ error: 'Option d’assurance introuvable ou inactive.' });
-        return;
-      }
-      if (beneficiaryDetails.length < 3 || phone.length < 8) {
-        res.status(400).json({ error: 'Veuillez renseigner le bénéficiaire et votre numéro de téléphone.' });
-        return;
-      }
-
-      const opt = optRes.rows[0];
-      const id = `insr_${crypto.randomBytes(6).toString('hex')}`;
-      const reference = `ASS-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-      const now = new Date().toISOString();
-
-      await withDbTransaction(async (tx) => {
-        await tx.query(
-          `INSERT INTO insurance_requests (id, reference, user_id, option_id, family, sub_option, title, monthly_premium, beneficiary_details, asset_details, phone, status, admin_notes, reviewed_by_admin_id, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'EN_ATTENTE', '', '', $12, $12)`,
-          [id, reference, uid, opt.id, opt.family, opt.sub_option, opt.title, Number(opt.monthly_premium), beneficiaryDetails, assetDetails, phone, now]
-        );
-        await tx.query(
-          `INSERT INTO notifications (id, user_id, title, body, category, is_read, created_at)
-           VALUES ($1, $2, $3, $4, 'system', 0, $5)`,
-          [
-            `ntf_${crypto.randomBytes(6).toString('hex')}`,
-            uid,
-            `Demande d’assurance enregistrée · ${opt.title}`,
-            `Référence ${reference} — Soumise pour évaluation et validation manuelle par l’administrateur.`,
-            now,
-          ]
-        );
-      });
-
-      res.json({ id, reference, status: 'EN_ATTENTE' });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Erreur souscription assurance.' });
-    }
-  });
-
-  // 19. Credit (5 000 FCFA à 815 000 FCFA) with Invoice + ID photos & Admin Evaluation
-  router.get('/credits/catalog', requireUserSession, async (_req, res) => {
-    const rows = await dbQuery(`SELECT * FROM credit_options WHERE is_active = 1 ORDER BY min_amount ASC`);
-    res.json({ options: rows.rows });
-  });
-
-  router.post('/credits/apply', requireUserSession, async (req: AuthRequest, res) => {
-    try {
-      const uid = req.user!.uid;
-      const optionId = String(req.body?.optionId || '').trim();
-      const amount = Math.round(Number(req.body?.amount || 0));
-      const durationMonths = Math.max(1, Math.min(36, Math.round(Number(req.body?.durationMonths || 6))));
-      const invoiceNumber = String(req.body?.invoiceNumber || '').trim().slice(0, 80);
-      const invoicePhotoData = typeof req.body?.invoicePhotoData === 'string' ? req.body.invoicePhotoData.trim() : '';
-      const idNumber = String(req.body?.idNumber || '').trim().slice(0, 80);
-      const idPhotoData = typeof req.body?.idPhotoData === 'string' ? req.body.idPhotoData.trim() : '';
-      const whatsappPhone = String(req.body?.whatsappPhone || '').trim().slice(0, 32);
-      const personalPhone = String(req.body?.personalPhone || '').trim().slice(0, 32);
-      const email = String(req.body?.email || '').trim().toLowerCase().slice(0, 120);
-      const purpose = String(req.body?.purpose || '').trim().slice(0, 240);
-
-      if (!Number.isFinite(amount) || amount < 5000 || amount > 815000) {
-        res.status(400).json({ error: 'Le montant du crédit doit être compris entre 5 000 FCFA et 815 000 FCFA.' });
-        return;
-      }
-      if (invoiceNumber.length < 3 || idNumber.length < 4) {
-        res.status(400).json({ error: 'Numéro de facture et numéro de pièce d’identité obligatoires.' });
-        return;
-      }
-      if (!validateSafeImageDataUrl(invoicePhotoData, 2900000)) {
-        res.status(400).json({ error: 'Photo de la facture obligatoire (PNG, JPEG ou WebP, 2 Mo max).' });
-        return;
-      }
-      if (!validateSafeImageDataUrl(idPhotoData, 2900000)) {
-        res.status(400).json({ error: 'Photo de la pièce d’identité obligatoire (PNG, JPEG ou WebP, 2 Mo max).' });
-        return;
-      }
-      if (whatsappPhone.replace(/\D/g, '').length < 8 || personalPhone.replace(/\D/g, '').length < 8) {
-        res.status(400).json({ error: 'Numéro WhatsApp et numéro de téléphone personnel valides obligatoires.' });
-        return;
-      }
-      if (!email.includes('@') || email.length < 5) {
-        res.status(400).json({ error: 'Adresse e-mail valide obligatoire.' });
-        return;
-      }
-
-      const id = `crd_${crypto.randomBytes(6).toString('hex')}`;
-      const reference = `CRD-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-      const now = new Date().toISOString();
-
-      await withDbTransaction(async (tx) => {
-        await tx.query(
-          `INSERT INTO credit_requests (id, reference, user_id, option_id, amount, duration_months, invoice_number, invoice_photo_data, id_number, id_photo_data, whatsapp_phone, personal_phone, email, purpose, status, admin_notes, reviewed_by_admin_id, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'EN_ATTENTE', '', '', $15, $15)`,
-          [id, reference, uid, optionId, amount, durationMonths, invoiceNumber, invoicePhotoData, idNumber, idPhotoData, whatsappPhone, personalPhone, email, purpose, now]
-        );
-        await tx.query(
-          `INSERT INTO notifications (id, user_id, title, body, category, is_read, created_at)
-           VALUES ($1, $2, $3, $4, 'system', 0, $5)`,
-          [
-            `ntf_${crypto.randomBytes(6).toString('hex')}`,
-            uid,
-            `Demande de crédit enregistrée · ${amount.toLocaleString('fr-FR')} FCFA`,
-            `Dossier ${reference} (Facture ${invoiceNumber}) en attente d’évaluation manuelle par l’administrateur.`,
-            now,
-          ]
-        );
-      });
-
-      res.json({ id, reference, status: 'EN_ATTENTE' });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Erreur soumission demande de crédit.' });
-    }
-  });
-
-  // 20. Vente / Marketplace User Listings (Subject to Admin image & description verification)
-  router.get('/sales/catalog', requireUserSession, async (req: AuthRequest, res) => {
-    const uid = req.user!.uid;
-    const [cats, pub, mine] = await Promise.all([
-      dbQuery(`SELECT * FROM marketplace_categories WHERE is_active = 1 ORDER BY name ASC`),
-      dbQuery(`SELECT * FROM marketplace_products WHERE status = 'VALIDE' ORDER BY created_at DESC LIMIT 80`),
-      dbQuery(`SELECT * FROM marketplace_products WHERE seller_user_id = $1 ORDER BY created_at DESC LIMIT 40`, [uid]),
-    ]);
-    res.json({ categories: cats.rows, products: pub.rows, myProducts: mine.rows });
-  });
-
-  router.post('/sales/products', requireUserSession, async (req: AuthRequest, res) => {
-    try {
-      const uid = req.user!.uid;
-      const categoryId = String(req.body?.categoryId || '').trim();
-      const title = String(req.body?.title || '').trim().slice(0, 120);
-      const price = Math.round(Number(req.body?.price || 0));
-      const description = String(req.body?.description || '').trim().slice(0, 1200);
-      const sellerPhone = String(req.body?.sellerPhone || '').trim().slice(0, 32);
-      const sellerWhatsapp = String(req.body?.sellerWhatsapp || '').trim().slice(0, 32);
-      const rawImages = Array.isArray(req.body?.images) ? req.body.images : [];
-
-      const catRes = await dbQuery<{ id: string; name: string }>(
-        `SELECT id, name FROM marketplace_categories WHERE id = $1 AND is_active = 1 LIMIT 1`,
-        [categoryId]
-      );
-      if (catRes.rows.length === 0) {
-        res.status(400).json({ error: 'Catégorie de produit invalide.' });
-        return;
-      }
-      if (title.length < 3 || description.length < 8 || !Number.isFinite(price) || price < 100) {
-        res.status(400).json({ error: 'Titre, description (8 car. min) et prix valide (≥ 100 FCFA) requis.' });
-        return;
-      }
-      if (sellerPhone.replace(/\D/g, '').length < 8 || sellerWhatsapp.replace(/\D/g, '').length < 8) {
-        res.status(400).json({ error: 'Contact téléphonique et WhatsApp vendeur obligatoires.' });
-        return;
-      }
-
-      const validImages: string[] = [];
-      for (const img of rawImages.slice(0, 3)) {
-        if (typeof img === 'string' && validateSafeImageDataUrl(img.trim(), 2200000)) {
-          validImages.push(img.trim());
-        }
-      }
-      if (validImages.length === 0) {
-        res.status(400).json({ error: 'Ajoutez au moins 1 image valide du produit (PNG, JPEG ou WebP).' });
-        return;
-      }
-
-      const uRes = await dbQuery<{ first_name: string; last_name: string }>(
-        `SELECT first_name, last_name FROM users WHERE id = $1 LIMIT 1`,
-        [uid]
-      );
-      const sellerName = uRes.rows[0]
-        ? `${uRes.rows[0].first_name} ${uRes.rows[0].last_name}`.trim()
-        : req.user!.rahimId;
-
-      const id = `prd_${crypto.randomBytes(6).toString('hex')}`;
-      const reference = `VNT-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-      const now = new Date().toISOString();
-
-      await withDbTransaction(async (tx) => {
-        await tx.query(
-          `INSERT INTO marketplace_products (id, reference, seller_user_id, seller_name, category_id, category_name, title, price, description, images_json, seller_phone, seller_whatsapp, status, admin_notes, reviewed_by_admin_id, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'EN_ATTENTE', '', '', $13, $13)`,
-          [id, reference, uid, sellerName, catRes.rows[0].id, catRes.rows[0].name, title, price, description, JSON.stringify(validImages), sellerPhone, sellerWhatsapp, now]
-        );
-        await tx.query(
-          `INSERT INTO notifications (id, user_id, title, body, category, is_read, created_at)
-           VALUES ($1, $2, $3, $4, 'system', 0, $5)`,
-          [
-            `ntf_${crypto.randomBytes(6).toString('hex')}`,
-            uid,
-            `Produit soumis à vérification · ${title}`,
-            `Référence ${reference} — L’administrateur va vérifier l’image et la description avant mise en ligne.`,
-            now,
-          ]
-        );
-      });
-
-      res.json({ id, reference, status: 'EN_ATTENTE' });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Erreur publication produit.' });
-    }
-  });
-
-  router.delete('/sales/products/:id', requireUserSession, async (req: AuthRequest, res) => {
-    const uid = req.user!.uid;
-    const prodId = req.params.id;
-    await dbQuery(`DELETE FROM marketplace_products WHERE id = $1 AND seller_user_id = $2`, [prodId, uid]);
-    res.json({ ok: true });
+    res.json({ id, status: 'PENDING' });
   });
 
   // 16. User Deposit Requests (Orange Money & Wave — NEVER auto-credits wallet)

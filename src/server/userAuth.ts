@@ -51,7 +51,7 @@ function parseCookies(header: string | undefined): Record<string, string> {
 
 export function setUserSessionCookie(req: Request, res: Response, token: string) {
   const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  const maxAge = 315360000;
+  const maxAge = 7 * 24 * 3600;
   const parts = [
     `${USER_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'HttpOnly',
@@ -86,7 +86,7 @@ export async function createUserSession(userId: string, ipAddress: string, userA
   const sessionId = `uses_${crypto.randomBytes(8).toString('hex')}`;
   const rawToken = crypto.randomBytes(32).toString('hex');
   const now = new Date().toISOString();
-  const expiresAt = Date.now() + 100 * 365 * 24 * 3600 * 1000;
+  const expiresAt = Date.now() + 7 * 24 * 3600 * 1000;
 
   await dbQuery(
     `INSERT INTO user_sessions (id, user_id, token_hash, ip_address, user_agent, expires_at, revoked, created_at)
@@ -147,8 +147,8 @@ export const requireUserSession = async (req: AuthRequest, res: Response, next: 
       return;
     }
     const sess = sessRes.rows[0];
-    if (Number(sess.revoked) === 1) {
-      res.status(401).json({ error: 'Session déconnectée manuellement. Reconnectez-vous.' });
+    if (Number(sess.revoked) === 1 || Number(sess.expires_at) < Date.now()) {
+      res.status(401).json({ error: 'Session expirée ou révoquée. Reconnectez-vous.' });
       return;
     }
 
