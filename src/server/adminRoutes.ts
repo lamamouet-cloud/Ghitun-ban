@@ -89,16 +89,13 @@ interface AdminRequest extends Request {
   adminPermissions?: AdminPermission[];
 }
 
-interface PendingBootstrap {
+interface PendingBootstrap extends Record<string, unknown> {
   username: string;
   email: string;
-  fullName: string;
-  passwordHash: string;
-  totpSecret: string;
-  expiresAt: number;
+  full_name: string;
+  password_hash: string;
+  totp_secret: string;
 }
-
-const pendingBootstraps = new Map<string, PendingBootstrap>();
 
 function hashPasswordScrypt(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -222,24 +219,8 @@ function requirePermission(perm: AdminPermission) {
   };
 }
 
-export function createAdminRouter() {
+export function createAdminRouter({ requireBootstrapKey = false } = {}) {
   const router = express.Router();
-
-  // 0. Reset all admin sessions and delete all admin users (allows fresh bootstrap)
-  router.post('/auth/reset-all', async (_req, res) => {
-    try {
-      pendingBootstraps.clear();
-      await dbQuery(`DELETE FROM admin_sessions`);
-      await dbQuery(`DELETE FROM admin_users`);
-      await dbQuery(`DELETE FROM admin_login_logs`);
-      res.json({
-        ok: true,
-        message: 'Toutes les sessions et comptes administrateurs ont été réinitialisés avec succès. Vous pouvez maintenant configurer un nouveau Super Administrateur.',
-      });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Erreur réinitialisation admin.' });
-    }
-  });
 
   // 1. Check whether initial Super Admin bootstrap is needed
   router.get('/auth/bootstrap-status', async (_req, res) => {
@@ -250,6 +231,7 @@ export function createAdminRouter() {
       const count = Number(existing.rows[0]?.count ?? 0);
       res.json({
         needsBootstrap: count === 0,
+        bootstrapKeyRequired: requireBootstrapKey,
         dbDriver: getDbDriver(),
       });
     } catch (err) {
@@ -260,6 +242,18 @@ export function createAdminRouter() {
   // 2. Initialize Super Admin bootstrap (only when 0 SUPER_ADMIN exist)
   router.post('/auth/bootstrap/init', async (req, res) => {
     try {
+      if (requireBootstrapKey) {
+        const configuredKey = process.env.ADMIN_BOOTSTRAP_KEY;
+        if (!configuredKey || configuredKey.length < 32) {
+          res.status(503).json({ error: 'La configuration initiale du portail est indisponible.' });
+          return;
+        }
+        const submittedKey = String(req.body?.bootstrapKey || '');
+        if (!crypto.timingSafeEqual(Buffer.from(sha256(configuredKey), 'hex'), Buffer.from(sha256(submittedKey), 'hex'))) {
+          res.status(403).json({ error: 'Clé d’initialisation incorrecte.' });
+          return;
+        }
+      }
       const existing = await dbQuery<{ count: number | string }>(
         `SELECT COUNT(*) AS count FROM admin_users WHERE role = 'SUPER_ADMIN'`
       );
@@ -284,14 +278,13 @@ export function createAdminRouter() {
 
       const totpSecret = generateTotpSecret();
       const challengeToken = crypto.randomBytes(24).toString('hex');
-      pendingBootstraps.set(challengeToken, {
-        username,
-        email,
-        fullName,
-        passwordHash: hashPasswordScrypt(password),
-        totpSecret,
-        expiresAt: Date.now() + 10 * 60 * 1000,
-      });
+      const expiresAt = Date.now() + 10 * 60 * 1000;
+      await dbQuery(`DELETE FROM admin_bootstrap_challenges WHERE expires_at <= $1`, [Date.now()]);
+      await dbQuery(
+        `INSERT INTO admin_bootstrap_challenges (token_hash, username, email, full_name, password_hash, totp_secret, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [sha256(challengeToken), username, email, fullName, hashPasswordScrypt(password), totpSecret, expiresAt]
+      );
 
       res.json({
         challengeToken,
@@ -308,14 +301,19 @@ export function createAdminRouter() {
     try {
       const challengeToken = String(req.body?.challengeToken || '');
       const totpCode = String(req.body?.totpCode || '');
-      const pending = pendingBootstraps.get(challengeToken);
+      const tokenHash = sha256(challengeToken);
+      const challenge = await dbQuery<PendingBootstrap>(
+        `SELECT username, email, full_name, password_hash, totp_secret FROM admin_bootstrap_challenges
+         WHERE token_hash = $1 AND expires_at > $2`,
+        [tokenHash, Date.now()]
+      );
+      const pending = challenge.rows[0];
 
-      if (!pending || Date.now() > pending.expiresAt) {
-        pendingBootstraps.delete(challengeToken);
+      if (!pending) {
         res.status(400).json({ error: 'Session d’initialisation expirée. Recommencez.' });
         return;
       }
-      if (!verifyTotpCode(pending.totpSecret, totpCode)) {
+      if (!verifyTotpCode(pending.totp_secret, totpCode)) {
         res.status(400).json({ error: 'Code 2FA TOTP invalide. Vérifiez l’heure de votre application d’authentification.' });
         return;
       }
@@ -328,12 +326,21 @@ export function createAdminRouter() {
       const now = new Date().toISOString();
 
       await withDbTransaction(async (tx) => {
+        if (getDbDriver() === 'postgresql') {
+          await tx.query(`LOCK TABLE admin_users IN SHARE ROW EXCLUSIVE MODE`);
+        }
         const countRes = await tx.query<{ count: number | string }>(
           `SELECT COUNT(*) AS count FROM admin_users WHERE role = 'SUPER_ADMIN'`
         );
         if (Number(countRes.rows[0]?.count ?? 0) > 0) {
           throw new Error('Un Super Administrateur existe déjà.');
         }
+        const consumed = await tx.query(
+          `DELETE FROM admin_bootstrap_challenges WHERE token_hash = $1 AND expires_at > $2`,
+          [tokenHash, Date.now()]
+        );
+        if (consumed.rowCount !== 1) throw new Error('Session d’initialisation expirée. Recommencez.');
+        await tx.query(`DELETE FROM admin_bootstrap_challenges`);
 
         await tx.query(
           `INSERT INTO admin_users (id, username, email, full_name, password_hash, role, responsibilities, totp_secret, totp_enabled, status, failed_attempts, locked_until, last_login_at, created_by, created_at, updated_at)
@@ -342,10 +349,10 @@ export function createAdminRouter() {
             adminId,
             pending.username,
             pending.email,
-            pending.fullName,
-            pending.passwordHash,
+            pending.full_name,
+            pending.password_hash,
             'Gouvernance globale, gestion des administrateurs, tarifs et double approbation financière.',
-            pending.totpSecret,
+            pending.totp_secret,
             now,
             now,
             now,
@@ -359,7 +366,6 @@ export function createAdminRouter() {
         );
       });
 
-      pendingBootstraps.delete(challengeToken);
       await writeAuditLog({
         actorType: 'ADMIN',
         actorId: adminId,
@@ -378,7 +384,7 @@ export function createAdminRouter() {
           id: adminId,
           username: pending.username,
           email: pending.email,
-          fullName: pending.fullName,
+          fullName: pending.full_name,
           role: 'SUPER_ADMIN',
           permissions: ROLE_PERMISSIONS.SUPER_ADMIN,
         },

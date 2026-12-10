@@ -1,4 +1,4 @@
-import { Pool, type PoolClient } from 'pg';
+import { Pool } from 'pg';
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +10,14 @@ export interface DbClient {
     sql: string,
     params?: unknown[]
   ) => Promise<{ rows: T[]; rowCount: number }>;
+}
+
+interface PostgresQueryClient {
+  query: (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[]; rowCount: number | null }>;
+}
+
+export interface PostgresPool extends PostgresQueryClient {
+  connect: () => Promise<PostgresQueryClient & { release: () => void }>;
 }
 
 const PG_SCHEMA_SQL = `
@@ -148,6 +156,16 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
   expires_at BIGINT NOT NULL,
   revoked INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS admin_bootstrap_challenges (
+  token_hash TEXT PRIMARY KEY,
+  username TEXT NOT NULL,
+  email TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  totp_secret TEXT NOT NULL,
+  expires_at BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS admin_login_logs (
@@ -506,6 +524,11 @@ CREATE TABLE IF NOT EXISTS admin_marketplace_offers (
 let pgPool: Pool | null = null;
 let sqliteDb: DatabaseSync | null = null;
 let schemaInitialized = false;
+let managedPool: (() => PostgresPool) | undefined;
+
+export function useManagedDatabase(getManagedPool: () => PostgresPool): void {
+  managedPool = getManagedPool;
+}
 
 function getDatabaseUrl(): string {
   const raw = process.env.DATABASE_URL?.trim() || '';
@@ -514,10 +537,11 @@ function getDatabaseUrl(): string {
 }
 
 export function getDbDriver(): DbDriver {
-  return getDatabaseUrl() ? 'postgresql' : 'sqlite_preview';
+  return managedPool || getDatabaseUrl() ? 'postgresql' : 'sqlite_preview';
 }
 
-function getPool(): Pool {
+function getPool(): PostgresPool {
+  if (managedPool) return managedPool();
   if (!pgPool) {
     const connectionString = getDatabaseUrl();
     const isLocal = connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
@@ -565,7 +589,7 @@ function splitSqlStatements(ddl: string): string[] {
 }
 
 export async function ensureSchema(): Promise<void> {
-  if (schemaInitialized) return;
+  if (managedPool || schemaInitialized) return;
   const driver = getDbDriver();
   const statements = splitSqlStatements(PG_SCHEMA_SQL);
   if (driver === 'postgresql') {
@@ -655,7 +679,7 @@ export async function dbQuery<T extends Record<string, unknown> = Record<string,
   sql: string,
   params: unknown[] = []
 ): Promise<{ rows: T[]; rowCount: number }> {
-  if (!schemaInitialized && !sql.includes('system_configs')) {
+  if (!managedPool && !schemaInitialized && !sql.includes('system_configs')) {
     await ensureSchema();
   }
   const driver = getDbDriver();
@@ -685,7 +709,7 @@ export async function withDbTransaction<T>(fn: (client: DbClient) => Promise<T>)
   const driver = getDbDriver();
 
   if (driver === 'postgresql') {
-    const pgClient: PoolClient = await getPool().connect();
+    const pgClient = await getPool().connect();
     try {
       await pgClient.query('BEGIN');
       const wrapped: DbClient = {
